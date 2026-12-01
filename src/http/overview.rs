@@ -22,8 +22,9 @@ use crate::{
     storage::load_resource_unvalidated,
 };
 
-const OVERVIEW_CSS: &str = include_str!("../../ui/dist/overview.css");
-const OVERVIEW_JS: &str = include_str!("../../ui/dist/overview.js");
+// Built from ui/ by build.rs; see build.rs for why the bundle is not committed.
+const OVERVIEW_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/overview.css"));
+const OVERVIEW_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/overview.js"));
 
 #[derive(Clone, Debug, Serialize)]
 pub struct OverviewPageData {

@@ -53,6 +53,7 @@ generated_paths=(
   "ui/coverage"
   "ui/test-results"
   "ui/playwright-report"
+  "ui/dist"
   "benchmarks/.work"
   "benchmarks/json-server/node_modules"
   "benchmarks/json-graphql-server/node_modules"
@@ -71,7 +72,6 @@ if [[ "$tracked_generated" -eq 0 ]]; then
 fi
 
 print_section "Intentional generated artifacts"
-echo "ui/dist/overview.css and ui/dist/overview.js are checked in for Cargo builds."
 echo "benchmarks/results/suite-logs-* contains historical benchmark logs and is ignored for new runs."
 
 print_section "Local-only ignore coverage"

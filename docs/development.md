@@ -11,7 +11,7 @@ bun install --cwd ui --frozen-lockfile
 bun install --cwd js --frozen-lockfile
 ```
 
-Cargo commands do not require Bun for normal server builds because `ui/dist/overview.css` and `ui/dist/overview.js` are checked in.
+Cargo commands require Bun: `build.rs` builds the embedded overview UI from `ui/` on every build that needs it and fails with instructions when Bun is missing.
 
 ## Daily Development
 
@@ -55,19 +55,9 @@ Runtime exposure, auth, CORS, operational endpoints, browser headers, and npm pa
 
 ## UI Bundle
 
-The Rust server embeds the checked-in UI bundle in `ui/dist/`. Rebuild it only when UI source changes:
+The Rust server embeds a UI bundle that `build.rs` builds from `ui/` into Cargo's `OUT_DIR`; nothing generated is committed. Cargo rebuilds it whenever UI sources, `ui/package.json`, `ui/bun.lock` or the build config change, so dependency updates need no manual bundle refresh.
 
-```bash
-bun run build:ui
-```
-
-`ui/src/tailwind.generated.css`, `ui/dist/overview.css`, and `ui/dist/overview.js` are generated outputs from that command.
-
-For non-UI work, check that generated assets stayed clean:
-
-```bash
-bash scripts/check_generated_ui_clean.sh
-```
+`bun run build:ui` builds the same bundle standalone into the ignored `ui/dist/` (plus `ui/src/tailwind.generated.css`), which the e2e suite and local inspection use.
 
 ## Full Verification
 
@@ -103,7 +93,7 @@ bun run hygiene
 
 It reports dirty status, untracked files, upstream configuration, ahead/behind state, generated directories that are accidentally tracked, and local-only ignore coverage.
 
-Ignored local outputs include `target/`, `data/`, `requests.log`, `node_modules/`, `js/dist/`, `js/bin/`, UI coverage and Playwright reports, and benchmark work/results outputs. `ui/dist/overview.css` and `ui/dist/overview.js` are intentionally tracked.
+Ignored local outputs include `target/`, `data/`, `requests.log`, `node_modules/`, `js/dist/`, `js/bin/`, UI coverage and Playwright reports, and benchmark work/results outputs. `ui/dist/` and `ui/src/tailwind.generated.css` are generated and ignored.
 
 ## Benchmark Summaries
 
@@ -130,5 +120,5 @@ There is no local root release command. The npm package publish flow is handled 
 ## Troubleshooting
 
 - If `bun run --cwd ui test:e2e` fails because Chromium is unavailable, run `cd ui && bunx playwright install --with-deps chromium`.
-- If Cargo rebuilds the UI unexpectedly, check whether `DIRBASE_REBUILD_UI=1` is set.
+- If a Cargo build fails with "Bun is required to build dirbase", install Bun and rerun; the overview UI is built from source on every Cargo build.
 - If `bun run hygiene` reports missing upstream, set one with `git push --set-upstream origin <branch>` after confirming the branch should be published.

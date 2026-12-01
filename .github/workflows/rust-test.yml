@@ -59,9 +59,7 @@ jobs:
         uses: ./.github/actions/setup-project
 
       - name: Run tests
-        run: |
-          rm -rf ui/dist
-          DIRBASE_REBUILD_UI=1 cargo test --all-features --verbose -- --test-threads=1
+        run: cargo test --all-features --verbose -- --test-threads=1
 
   ui-test:
     uses: ./.github/workflows/ui-test.yml
