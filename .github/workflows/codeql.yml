@@ -28,7 +28,7 @@ jobs:
         if: matrix.language == 'rust'
         uses: ./.github/actions/setup-project
         with:
-          bun: "false"
+          # build.rs builds the embedded overview UI with Bun.
           ui-deps: "false"
 
       - name: Initialize CodeQL
