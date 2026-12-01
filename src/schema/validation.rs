@@ -201,7 +201,7 @@ fn validate_bound_value(
                     "table '{table_name}' column '{column_name}' declares non-string {bound_name}"
                 ));
             };
-            chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").map(|_| ()).map_err(|err| {
+            super::temporal::parse_date(text).map(|_| ()).map_err(|err| {
                 format!(
                     "table '{table_name}' column '{column_name}' declares invalid {bound_name}: {err}"
                 )
@@ -213,7 +213,7 @@ fn validate_bound_value(
                     "table '{table_name}' column '{column_name}' declares non-string {bound_name}"
                 ));
             };
-            chrono::DateTime::parse_from_rfc3339(text).map(|_| ()).map_err(|err| {
+            super::temporal::parse_rfc3339(text).map(|_| ()).map_err(|err| {
                 format!(
                     "table '{table_name}' column '{column_name}' declares invalid {bound_name}: {err}"
                 )
@@ -233,13 +233,13 @@ fn compare_bound_values(
             left.as_f64()?.partial_cmp(&right.as_f64()?)
         }
         ColumnType::Date => {
-            let left = chrono::NaiveDate::parse_from_str(left.as_str()?, "%Y-%m-%d").ok()?;
-            let right = chrono::NaiveDate::parse_from_str(right.as_str()?, "%Y-%m-%d").ok()?;
+            let left = super::temporal::parse_date(left.as_str()?).ok()?;
+            let right = super::temporal::parse_date(right.as_str()?).ok()?;
             Some(left.cmp(&right))
         }
         ColumnType::DateTime => {
-            let left = chrono::DateTime::parse_from_rfc3339(left.as_str()?).ok()?;
-            let right = chrono::DateTime::parse_from_rfc3339(right.as_str()?).ok()?;
+            let left = super::temporal::parse_rfc3339(left.as_str()?).ok()?;
+            let right = super::temporal::parse_rfc3339(right.as_str()?).ok()?;
             Some(left.cmp(&right))
         }
         _ => None,

@@ -11,6 +11,7 @@ mod parse_dbml;
 mod parse_json;
 mod parse_xsd;
 mod relations;
+pub(crate) mod temporal;
 #[cfg(test)]
 mod tests;
 mod types;
