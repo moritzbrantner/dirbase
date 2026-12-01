@@ -10,7 +10,7 @@ importers:
     dependencies:
       '@tinyhttp/app':
         specifier: ^3.0.1
-        version: 3.0.14
+        version: 3.0.16
       '@tinyhttp/cors':
         specifier: ^2.0.1
         version: 2.0.1
@@ -325,17 +325,13 @@ packages:
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
-  '@tinyhttp/accepts@2.3.1':
-    resolution: {integrity: sha512-hQrRevKhof6o3zapU6AqWw6X5UEt09dS6pY3OsRROXlugm6hYMAVwVuamKUVOpokP/eLL7RMW3X5l8P+9vft3g==}
+  '@tinyhttp/accepts@2.3.2':
+    resolution: {integrity: sha512-js+mdkWl+ZerB7zP10FlEE/KDI5xQ13vWin4LuDG5O6AQE199RGZSKD4coaMpPVleJd9rweT7iGi/Aji2X/8BA==}
     engines: {node: '>=14.13.1'}
 
-  '@tinyhttp/app@3.0.14':
-    resolution: {integrity: sha512-adhJGgWhz3KqPVP5RGAMyna0CERDeEqvXtwmGniz6upH/HsbMvTFDBZLTEo4GcNDvIhCtnE98SoZHTDgZBdzlw==}
+  '@tinyhttp/app@3.0.16':
+    resolution: {integrity: sha512-6lYdUUJciueOOjk+HYIfGg9V7vpmWJt1hNTo+XxgHeqUc/HDz4wkwH8+9vRfCB4/zLuQacjzeR/Z2S2fBp3zgQ==}
     engines: {node: '>=16.10.0'}
-
-  '@tinyhttp/content-disposition@2.2.4':
-    resolution: {integrity: sha512-5Kc5CM2Ysn3vTTArBs2vESUt0AQiWZA86yc1TI3B+lxXmtEq133C1nxXNOgnzhrivdPZIh3zLj5gDnZjoLL5GA==}
-    engines: {node: '>=12.17.0'}
 
   '@tinyhttp/content-type@0.1.4':
     resolution: {integrity: sha512-dl6f3SHIJPYbhsW1oXdrqOmLSQF/Ctlv3JnNfXAE22kIP7FosqJHxkz/qj2gv465prG8ODKH5KEyhBkvwrueKQ==}
@@ -345,9 +341,9 @@ packages:
     resolution: {integrity: sha512-gOlNF71fTsGcxQgvfwESIcOsO8TJq10ABQrm6GasAtjFc8D3WXmj1vMNMnk+XwIUXHS7V34nYDi7us/x20InlQ==}
     engines: {node: '>=14.13.1'}
 
-  '@tinyhttp/cookie@2.1.1':
-    resolution: {integrity: sha512-h/kL9jY0e0Dvad+/QU3efKZww0aTvZJslaHj3JTPmIPC9Oan9+kYqmh3M6L5JUQRuTJYFK2nzgL2iJtH2S+6dA==}
-    engines: {node: '>=12.20.0'}
+  '@tinyhttp/cookie@2.1.2':
+    resolution: {integrity: sha512-MQW1eu2TqEcj/eBu9D4IRUYZx+D0+ehxuYuMo8R07p/R3y6Aicx78d+F2UzQSI57ETQrIgu1v9MW5TqwU6PfMg==}
+    engines: {node: '>=12.17.0'}
 
   '@tinyhttp/cors@2.0.1':
     resolution: {integrity: sha512-qrmo6WJuaiCzKWagv2yA/kw6hIISfF/hOqPWwmI6w0o8apeTMmRN3DoCFvQ/wNVuWVdU5J4KU7OX8aaSOEq51A==}
@@ -373,24 +369,24 @@ packages:
     resolution: {integrity: sha512-vP0JVsy9ZMIldsaP/QHdMF+sb3B6wn7e2QXRdqpX/Cqz1ie35Am29DK88DeVmiwdTQle3FtYaVNtU3RgTGYZ+w==}
     engines: {node: '>=16.10.0'}
 
-  '@tinyhttp/req@2.2.10':
-    resolution: {integrity: sha512-E2SAtPu/44VtC6jFcdZilqU60duUAjOApGz2r5TSj1HSLJnF9OdD/lB0lnKinSI8yxdYtYnpFZ8/0wQsc1Jl5A==}
+  '@tinyhttp/req@2.2.11':
+    resolution: {integrity: sha512-Z0l59CeUNTiSgsey1HTlU0JzMz0xIV3lDYwDTOBKGsb+2jCgpsvI+TFLYwJMwerQMvxHGFnEEEyhx7UoDm0juQ==}
     engines: {node: '>=14.13.1'}
 
-  '@tinyhttp/res@2.2.16':
-    resolution: {integrity: sha512-0+SZJYEIs2y9dfwiLcON6L3onWNuXWqXxtODftLaJbKUn5zrR1rJqWZ4hP/DKQu7/IekQFyTmP/SUeyrlM/9Qw==}
+  '@tinyhttp/res@2.3.1':
+    resolution: {integrity: sha512-cJGu8/487XWlJayroDfniJ0d2gyGLRwGMDAOrhXe3L5mkwJ0xNakog5UDfhdAjk6BbADJv67WPA3IjYg5QiAwQ==}
     engines: {node: '>=14.13.1'}
 
   '@tinyhttp/router@2.2.5':
     resolution: {integrity: sha512-HI9Mpo9+IVpCzx/36okjJvtvifBSh3Ufhl9n1vylAbNLEykceJiMBkr06+W0qqRlo8TiZeUtg2XinEJu+GFcRA==}
     engines: {node: '>=14.0.0'}
 
-  '@tinyhttp/send@2.2.8':
-    resolution: {integrity: sha512-KjKZ8yZw+GSIz2hgAMtu52OD97XJ1tHUqKZx1Hp2i5KU4qUF0cR76ab4rydZCVYV5SPsv885y0OqI1k+g0UHTQ==}
+  '@tinyhttp/send@2.2.10':
+    resolution: {integrity: sha512-MMwHwYSbd7Cus53CQoev8UKoCA7nxjTyGZQPv7Xm+G0fgjBPsD+MRJCICW5xJ+OVZNHw/XrmxNyF2aLl1y1utw==}
     engines: {node: '>=14.13.1'}
 
-  '@tinyhttp/type-is@2.2.6':
-    resolution: {integrity: sha512-mBtfSyoFvhW7iiVW2/Z5t8m3x8QiV//QsPe8E9h4RF2CiIizCW+z95Qo55OAuQJS3GfUvxxaWzZZGj26lqbvcA==}
+  '@tinyhttp/type-is@2.2.7':
+    resolution: {integrity: sha512-eGEQkM2Fzzn9LRPLVhqtN/fqpDG2/XAgXMug/GY7DXDYR4nAWFfX9ZmVOqFSY/kOiLHWJdyqsrm7v7jdOeJmcQ==}
     engines: {node: '>=14.13.1'}
 
   '@tinyhttp/url@2.1.1':
@@ -442,6 +438,10 @@ packages:
     resolution: {integrity: sha512-YMZlvWrTPQEhjKp60XSmMGt60+pffbv6DyRnOMvVO98+J7aF8w8Ui9FhdcOwvSixc/kyR6SoVvmejcn/2lZBqg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  content-disposition@3.1.0:
+    resolution: {integrity: sha512-6lwVDK9bsenmMu7hxcLuUiu+FzFBDAdfQR1LKbE+SCo7/Qfpm2NG8X9f8AJgumfoVID/4r1stSxcmCeiT7pfkQ==}
+    engines: {node: '>=22'}
 
   crypto-random-string@4.0.0:
     resolution: {integrity: sha512-x8dy3RnvYdlUcPOjkEHqozhiwzKNSq7GcPuXFbnyMOCHxX8V3OgIg/pYuabl2sbUPfIJaeAQB7PMOK8DFIdoRA==}
@@ -783,27 +783,25 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
-  '@tinyhttp/accepts@2.3.1':
+  '@tinyhttp/accepts@2.3.2':
     dependencies:
       mrmime: 2.0.1
 
-  '@tinyhttp/app@3.0.14':
+  '@tinyhttp/app@3.0.16':
     dependencies:
-      '@tinyhttp/accepts': 2.3.1
-      '@tinyhttp/cookie': 2.1.1
+      '@tinyhttp/accepts': 2.3.2
+      '@tinyhttp/cookie': 2.1.2
       '@tinyhttp/proxy-addr': 3.0.1
-      '@tinyhttp/req': 2.2.10
-      '@tinyhttp/res': 2.2.16
+      '@tinyhttp/req': 2.2.11
+      '@tinyhttp/res': 2.3.1
       '@tinyhttp/router': 2.2.5
       regexparam: 3.0.0
-
-  '@tinyhttp/content-disposition@2.2.4': {}
 
   '@tinyhttp/content-type@0.1.4': {}
 
   '@tinyhttp/cookie-signature@2.1.2': {}
 
-  '@tinyhttp/cookie@2.1.1': {}
+  '@tinyhttp/cookie@2.1.2': {}
 
   '@tinyhttp/cors@2.0.1':
     dependencies:
@@ -825,36 +823,36 @@ snapshots:
     dependencies:
       '@tinyhttp/forwarded': 2.1.2
 
-  '@tinyhttp/req@2.2.10':
+  '@tinyhttp/req@2.2.11':
     dependencies:
-      '@tinyhttp/accepts': 2.3.1
-      '@tinyhttp/type-is': 2.2.6
+      '@tinyhttp/accepts': 2.3.2
+      '@tinyhttp/type-is': 2.2.7
       '@tinyhttp/url': 2.1.1
       header-range-parser: 2.0.0
 
-  '@tinyhttp/res@2.2.16':
+  '@tinyhttp/res@2.3.1':
     dependencies:
-      '@tinyhttp/content-disposition': 2.2.4
-      '@tinyhttp/cookie': 2.1.1
+      '@tinyhttp/cookie': 2.1.2
       '@tinyhttp/cookie-signature': 2.1.2
       '@tinyhttp/encode-url': 2.1.1
-      '@tinyhttp/req': 2.2.10
-      '@tinyhttp/send': 2.2.8
+      '@tinyhttp/req': 2.2.11
+      '@tinyhttp/send': 2.2.10
       '@tinyhttp/vary': 0.1.4
+      content-disposition: 3.1.0
       mrmime: 2.0.1
 
   '@tinyhttp/router@2.2.5':
     dependencies:
       regexparam: 2.0.2
 
-  '@tinyhttp/send@2.2.8':
+  '@tinyhttp/send@2.2.10':
     dependencies:
       '@tinyhttp/content-type': 0.1.4
       '@tinyhttp/etag': 2.1.2
       header-range-parser: 2.0.0
       mrmime: 2.0.1
 
-  '@tinyhttp/type-is@2.2.6':
+  '@tinyhttp/type-is@2.2.7':
     dependencies:
       '@tinyhttp/content-type': 0.1.4
       mrmime: 2.0.1
@@ -906,6 +904,8 @@ snapshots:
       supports-color: 8.1.1
       tree-kill: 1.2.2
       yargs: 17.7.2
+
+  content-disposition@3.1.0: {}
 
   crypto-random-string@4.0.0:
     dependencies:
