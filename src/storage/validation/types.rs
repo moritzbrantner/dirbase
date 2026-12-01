@@ -16,11 +16,11 @@ pub(super) fn value_matches_type(value: &Value, column_type: &ColumnType) -> boo
         ColumnType::Boolean => value.is_boolean(),
         ColumnType::String => value.is_string(),
         ColumnType::Json => true,
-        ColumnType::Date => value
-            .as_str()
-            .is_some_and(|text| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok()),
+        ColumnType::Date => {
+            value.as_str().is_some_and(|text| crate::schema::temporal::parse_date(text).is_ok())
+        }
         ColumnType::DateTime => {
-            value.as_str().is_some_and(|text| chrono::DateTime::parse_from_rfc3339(text).is_ok())
+            value.as_str().is_some_and(|text| crate::schema::temporal::parse_rfc3339(text).is_ok())
         }
         ColumnType::Uuid => value.as_str().is_some_and(|text| uuid::Uuid::parse_str(text).is_ok()),
         ColumnType::BigInteger => value_is_big_integer(value),
