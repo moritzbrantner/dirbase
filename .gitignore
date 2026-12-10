@@ -11,6 +11,10 @@ js/dist
 js/bin
 ui/node_modules
 
+# Generated overview UI (build.rs builds it into Cargo's OUT_DIR)
+/ui/dist/
+/ui/src/tailwind.generated.css
+
 # Generated test artifacts
 /ui/coverage/
 /ui/test-results/

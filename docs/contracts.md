@@ -47,14 +47,4 @@ python3 scripts/render_test_matrix.py --check
 
 ## Generated UI Assets
 
-Cargo builds embed the checked-in UI bundle by default. Only change these generated files when UI source changed intentionally and `bun run build:ui` was run:
-
-- `ui/src/tailwind.generated.css`
-- `ui/dist/overview.css`
-- `ui/dist/overview.js`
-
-For Rust-only, docs-only, CI-only, and benchmark-only changes, this check must stay clean:
-
-```bash
-bash scripts/check_generated_ui_clean.sh
-```
+The overview UI bundle is generated, never committed: `build.rs` builds it from `ui/` with Bun into Cargo's `OUT_DIR`, and `src/http/overview.rs` embeds it from there. `ui/dist/` and `ui/src/tailwind.generated.css` are ignored outputs of standalone UI builds. A Cargo build without Bun fails with instructions instead of embedding a missing or stale UI.

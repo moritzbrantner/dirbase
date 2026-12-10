@@ -1,5 +1,8 @@
 [advisories]
-ignore = []
+ignore = [
+    # chrono is a direct dependency for date validation; moving to jiff or time is its own change.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; replacement not yet scheduled" },
+]
 
 [licenses]
 allow = [

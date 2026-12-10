@@ -10,7 +10,7 @@
 | `cargo install` | Rust users who want a local CLI | `cargo install --git https://github.com/moritzbrantner/dirbase.git` |
 | Bun wrapper | Optional JavaScript distribution flow | `bunx --bun dirbase ./data --bind 127.0.0.1:4444` |
 
-Default recommendation: use a release binary when you want the shortest path to a working server. `cargo build`, `cargo run`, `cargo test`, and `cargo install` use the checked-in `ui/dist/*` assets by default and do not require Bun.
+Default recommendation: use a release binary when you want the shortest path to a working server. `cargo build`, `cargo run`, `cargo test`, and `cargo install` build the embedded overview UI from `ui/` and require [Bun](https://bun.sh) on `PATH`; without Bun the build fails with instructions.
 
 ## First run
 
@@ -403,15 +403,7 @@ bun run playwright:ui
 
 Do not use `cd ui && bun test` in this repository. That invokes Bun's test runner instead of Vitest, bypasses the `jsdom` setup in [`ui/vitest.config.ts`](./ui/vitest.config.ts), and produces false failures around globals such as `vi.stubGlobal`, `document`, and `EventSource`.
 
-Maintainers only: the checked-in `ui/dist/overview.css` and `ui/dist/overview.js` assets are used by default. Rebuild them explicitly when the overview UI changes:
-
-```bash
-cd ui
-bun run build
-
-# Or from the repo root
-DIRBASE_REBUILD_UI=1 cargo build
-```
+The overview UI bundle is generated, not committed. `build.rs` runs `bun install --frozen-lockfile` (when `ui/node_modules` is missing) and `bun run build` in `ui/`, writes `overview.js` and `overview.css` to Cargo's `OUT_DIR`, and the server embeds them. Cargo reruns it when `ui/` sources, `package.json`, `bun.lock` or the build config change. A standalone `cd ui && bun run build` writes the same bundle to the ignored `ui/dist/` for inspection.
 
 ### Coverage
 

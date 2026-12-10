@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::schema::{ColumnSchema, ColumnType};
+use crate::schema::{ColumnSchema, ColumnType, temporal};
 
 pub(super) fn validate_column_constraints(
     value: &Value,
@@ -95,27 +95,24 @@ fn numeric_value(value: &Value, column_type: &ColumnType) -> Option<f64> {
     }
 }
 
-fn date_value(value: &Value, column_type: &ColumnType) -> Option<chrono::NaiveDate> {
+fn date_value(value: &Value, column_type: &ColumnType) -> Option<jiff::civil::Date> {
     if !matches!(column_type, ColumnType::Date) {
         return None;
     }
     value.as_str().and_then(parse_date_bound)
 }
 
-fn datetime_value(
-    value: &Value,
-    column_type: &ColumnType,
-) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+fn datetime_value(value: &Value, column_type: &ColumnType) -> Option<jiff::Timestamp> {
     if !matches!(column_type, ColumnType::DateTime) {
         return None;
     }
     value.as_str().and_then(parse_datetime_bound)
 }
 
-fn parse_date_bound(text: &str) -> Option<chrono::NaiveDate> {
-    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()
+fn parse_date_bound(text: &str) -> Option<jiff::civil::Date> {
+    temporal::parse_date(text).ok()
 }
 
-fn parse_datetime_bound(text: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
-    chrono::DateTime::parse_from_rfc3339(text).ok()
+fn parse_datetime_bound(text: &str) -> Option<jiff::Timestamp> {
+    temporal::parse_rfc3339(text).ok()
 }
