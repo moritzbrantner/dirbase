@@ -136,6 +136,12 @@ fn graphql_collection_query_fields_support_filter_sort_and_pagination() {
     assert_eq!(payload["data"]["usersQuery"]["items"], 2);
     assert_eq!(payload["data"]["usersQuery"]["data"][0]["id"], 2);
     assert_eq!(payload["data"]["usersQuery"]["data"][0]["name"], "Grace");
+
+    let payload = graphql_json(
+        &bind_addr,
+        r#"{ usersQuery(filter: [{field: "id", operator: IN, value: "1,3"}]) { data { id } } }"#,
+    );
+    assert_eq!(payload["data"]["usersQuery"]["data"], serde_json::json!([{"id": 1}, {"id": 3}]));
 }
 
 #[test]

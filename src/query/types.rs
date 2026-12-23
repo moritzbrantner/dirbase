@@ -22,7 +22,8 @@ pub struct FilterCondition {
     pub value: String,
     pub(super) value_lower: String,
     pub(super) prepared_value: ComparableValue,
-    pub(super) prepared_in_values: Vec<ComparableValue>,
+    /// The values of an `IN` filter, as written and prepared.
+    pub(super) in_values: Vec<(String, ComparableValue)>,
 }
 
 impl FilterCondition {
@@ -33,9 +34,16 @@ impl FilterCondition {
             operator,
             value_lower: value.to_lowercase(),
             prepared_value: prepare_expected_value(&value),
-            prepared_in_values: prepare_in_values(&value),
+            in_values: split_in_values(&value).map(prepare_in_value).collect(),
             value,
         }
+    }
+
+    /// An `IN` filter whose values are already separate and may contain commas.
+    pub fn new_in(field_path: String, values: Vec<String>) -> Self {
+        let mut condition = Self::new(field_path, FilterOperator::In, String::new());
+        condition.in_values = values.into_iter().map(prepare_in_value).collect();
+        condition
     }
 }
 
@@ -75,17 +83,26 @@ pub struct ParsedCollectionQuery {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ComparableValue {
     Null,
+    Integer(i128),
     Number(f64),
     Bool(bool),
     String(String),
+}
+
+/// Reads a number, exactly if it is an integer. Text such as "Nan" or "Infinity" is not a number.
+pub(super) fn parse_number(text: &str) -> Option<ComparableValue> {
+    if let Ok(integer) = text.parse::<i128>() {
+        return Some(ComparableValue::Integer(integer));
+    }
+    text.parse::<f64>().ok().filter(|number| number.is_finite()).map(ComparableValue::Number)
 }
 
 fn prepare_expected_value(expected: &str) -> ComparableValue {
     if expected.eq_ignore_ascii_case("null") {
         return ComparableValue::Null;
     }
-    if let Ok(number) = expected.parse::<f64>() {
-        return ComparableValue::Number(number);
+    if let Some(number) = parse_number(expected) {
+        return number;
     }
     if let Ok(boolean) = expected.parse::<bool>() {
         return ComparableValue::Bool(boolean);
@@ -93,6 +110,11 @@ fn prepare_expected_value(expected: &str) -> ComparableValue {
     ComparableValue::String(expected.to_string())
 }
 
-fn prepare_in_values(value: &str) -> Vec<ComparableValue> {
-    value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(prepare_expected_value).collect()
+fn split_in_values(value: &str) -> impl Iterator<Item = String> + '_ {
+    value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(str::to_string)
+}
+
+fn prepare_in_value(value: String) -> (String, ComparableValue) {
+    let prepared = prepare_expected_value(&value);
+    (value, prepared)
 }
