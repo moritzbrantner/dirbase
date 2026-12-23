@@ -433,9 +433,8 @@ fn parse_sql_where(expr: &Expr) -> Result<Vec<FilterCondition>, AppError> {
                 .with_code(crate::error::ERROR_CODE_INVALID_SQL));
             }
             let field_path = parse_sql_column_expr(expr)?;
-            let values =
-                list.iter().map(parse_sql_literal).collect::<Result<Vec<_>, _>>()?.join(",");
-            Ok(vec![FilterCondition::new(field_path, FilterOperator::In, values)])
+            let values = list.iter().map(parse_sql_literal).collect::<Result<Vec<_>, _>>()?;
+            Ok(vec![FilterCondition::new_in(field_path, values)])
         }
         Expr::Between { expr, negated, low, high } => {
             if *negated {
@@ -510,7 +509,8 @@ fn sql_like_pattern_to_filter(pattern: &str) -> Result<(FilterOperator, String),
     let leading = pattern.starts_with('%');
     let trailing = pattern.ends_with('%');
     let inner_start = usize::from(leading);
-    let inner_end = pattern.len().saturating_sub(usize::from(trailing));
+    // In the pattern "%" both wildcards are the same character.
+    let inner_end = (pattern.len() - usize::from(trailing)).max(inner_start);
     let value = pattern[inner_start..inner_end].to_string();
 
     if value.contains('%') {
@@ -677,6 +677,33 @@ mod tests {
             parsed.selected_columns.expect("columns"),
             vec![ParsedSqlProjection { source: "id".to_string(), output: "id".to_string() }]
         );
+    }
+
+    #[test]
+    fn like_with_only_wildcards_matches_any_text() {
+        for pattern in ["%", "%%"] {
+            let (operator, value) = sql_like_pattern_to_filter(pattern).expect("pattern");
+            assert_eq!((operator, value.as_str()), (FilterOperator::Contains, ""));
+        }
+    }
+
+    #[test]
+    fn in_list_keeps_commas_inside_string_literals() {
+        let state = test_state();
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let parsed = runtime
+            .block_on(parse_sql_query(
+                "SELECT id FROM users WHERE name IN ('Doe, John', 'Ada')",
+                &state,
+            ))
+            .expect("parse");
+        let rows = [
+            serde_json::json!({"name": "Doe, John"}),
+            serde_json::json!({"name": "Doe"}),
+            serde_json::json!({"name": "Ada"}),
+        ];
+        let matches = crate::query::filters::filter_collection_refs(&rows, &parsed.filters, None);
+        assert_eq!(matches, [&rows[0], &rows[2]]);
     }
 
     #[test]
