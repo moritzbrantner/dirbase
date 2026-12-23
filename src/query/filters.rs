@@ -210,6 +210,98 @@ mod tests {
         );
     }
 
+    fn matching_ids(data: &Value, filters: &[(&str, &str)], table: Option<&TableSchema>) -> Value {
+        let parsed = parse_collection_query_params(
+            filters.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        )
+        .expect("parse filters");
+        filter_collection_refs(data.as_array().expect("array"), &parsed.filters, table)
+            .into_iter()
+            .map(|item| item["id"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn in_filter_compares_each_value_for_typed_columns() {
+        let data = json!([{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bo"}, {"id": 3}]);
+        let table = TableSchema {
+            kind: TableKind::Unknown,
+            primary_key: Some("id".to_string()),
+            columns: BTreeMap::from([
+                ("id".to_string(), ColumnSchema::new(ColumnType::Integer, false)),
+                ("name".to_string(), ColumnSchema::new(ColumnType::String, true)),
+            ]),
+            foreign_keys: BTreeMap::new(),
+            many_to_many: BTreeMap::new(),
+        };
+        assert_eq!(matching_ids(&data, &[("id:in", "1, 3")], Some(&table)), json!([1, 3]));
+        assert_eq!(matching_ids(&data, &[("name:in", "Bo,Cy")], Some(&table)), json!([2]));
+    }
+
+    #[test]
+    fn not_equal_matches_values_of_another_type() {
+        let data = json!([
+            {"id": 1, "zip": "SW1A 1AA"},
+            {"id": 2, "zip": "12345"},
+            {"id": 3, "zip": null}
+        ]);
+        assert_eq!(matching_ids(&data, &[("zip:ne", "12345")], None), json!([1]));
+        assert_eq!(matching_ids(&data, &[("zip:ne", "null")], None), json!([1, 2]));
+    }
+
+    #[test]
+    fn names_that_spell_float_specials_compare_as_text() {
+        let data = json!([{"id": 1, "name": "Nan"}, {"id": 2, "name": "Inf"}, {"id": 3, "name": "Infinity"}]);
+        assert_eq!(matching_ids(&data, &[("name", "Nan")], None), json!([1]));
+        assert_eq!(matching_ids(&data, &[("name", "Inf")], None), json!([2]));
+    }
+
+    #[test]
+    fn integers_beyond_f64_precision_compare_exactly() {
+        let data = json!([{"id": 9007199254740993_i64}, {"id": 9007199254740992_i64}]);
+        assert_eq!(
+            matching_ids(&data, &[("id", "9007199254740993")], None),
+            json!([9007199254740993_i64])
+        );
+        let sorted = sort_collection_data(
+            data,
+            &[SortColumn { field_path: "id".to_string(), descending: false }],
+        )
+        .expect("sort");
+        assert_eq!(sorted[0]["id"], json!(9007199254740992_i64));
+    }
+
+    #[test]
+    fn sorting_mixed_types_is_a_total_order() {
+        // 9 < 10 as numbers, "10" < "5" < "9" as text: comparing mixed pairs as text is a cycle,
+        // and `sort_by` panics on such an order.
+        let rows = (0..200)
+            .map(|n| match n % 4 {
+                0 => json!({"v": (n * 37) % 100}),
+                1 => json!({"v": ((n * 53) % 100).to_string()}),
+                2 => json!({"v": null}),
+                _ => json!({"v": n % 8 == 3}),
+            })
+            .collect::<Vec<_>>();
+        let sorted = sort_collection_data(
+            Value::Array(rows),
+            &[SortColumn { field_path: "v".to_string(), descending: false }],
+        )
+        .expect("sort");
+        let kinds = sorted
+            .as_array()
+            .expect("array")
+            .iter()
+            .map(|row| match &row["v"] {
+                Value::Null => 0,
+                Value::Bool(_) => 1,
+                Value::Number(_) => 2,
+                _ => 3,
+            })
+            .collect::<Vec<_>>();
+        assert!(kinds.is_sorted(), "{kinds:?}");
+    }
+
     #[test]
     fn paginates_like_json_server_boundaries() {
         let p1 =

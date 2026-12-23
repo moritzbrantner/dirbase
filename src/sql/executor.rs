@@ -189,7 +189,8 @@ async fn materialize_joined_rows(
         };
         let lookup: HashMap<String, Vec<Map<String, Value>>> =
             target_rows.iter().fold(HashMap::new(), |mut acc, row| {
-                if let Some(value) = row.get(&join.right_column) {
+                // NULL equals nothing in a join, not even another NULL.
+                if let Some(value) = row.get(&join.right_column).filter(|value| !value.is_null()) {
                     acc.entry(value_to_lookup_key(value)).or_default().push(row.clone());
                 }
                 acc

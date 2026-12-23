@@ -199,6 +199,41 @@ fn sql_supports_in_and_simple_like_filters() {
 }
 
 #[test]
+fn sql_joins_do_not_match_null_keys_and_like_accepts_a_lone_wildcard() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    std::fs::write(
+        temp.path().join("users.json"),
+        r#"[{"id":1,"name":"Ada","email":"ada@example.com"},{"id":2,"name":"Bo","email":null}]"#,
+    )
+    .expect("write users");
+    std::fs::write(
+        temp.path().join("posts.json"),
+        r#"[{"id":10,"author":"ada@example.com"},{"id":11,"author":null}]"#,
+    )
+    .expect("write posts");
+    std::fs::write(
+        temp.path().join("schema.dbml"),
+        "Table users {\n  id int [pk]\n  name varchar\n  email varchar\n}\n\nTable posts {\n  id int [pk]\n  author varchar [ref: > users.email]\n}\n",
+    )
+    .expect("write schema");
+
+    let (_child, bind_addr) = spawn_folder_server(temp.path(), false);
+    for (query, expected) in [
+        (
+            "SELECT p.id FROM posts p JOIN users u ON p.author = u.email",
+            serde_json::json!([{"p.id": 10}]),
+        ),
+        ("SELECT id FROM users WHERE name LIKE '%' LIMIT 1", serde_json::json!([{"id": 1}])),
+    ] {
+        let response = http_post_json(&bind_addr, "/sql", serde_json::json!({"query": query}));
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+        let payload: serde_json::Value =
+            serde_json::from_str(parse_http_body(&response)).expect("payload");
+        assert_eq!(payload["rows"], expected, "{query}");
+    }
+}
+
+#[test]
 fn sql_supports_between_filters() {
     let temp = tempfile::tempdir().expect("create temp directory");
     let users = serde_json::json!([

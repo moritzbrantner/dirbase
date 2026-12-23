@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use axum::http::StatusCode;
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 use crate::error::AppError;
 
@@ -47,16 +47,38 @@ fn compare_optional_values(left: Option<&Value>, right: Option<&Value>) -> Order
         (None, None) => Ordering::Equal,
     }
 }
+/// Orders values of one type by value and different types as null, booleans, numbers, strings,
+/// then arrays and objects. `sort_by` may panic if this is not a total order.
 fn compare_json_values(left: &Value, right: &Value) -> Ordering {
     match (left, right) {
-        (Value::Number(left), Value::Number(right)) => left
-            .as_f64()
-            .zip(right.as_f64())
-            .and_then(|(l, r)| l.partial_cmp(&r))
-            .unwrap_or(Ordering::Equal),
+        (Value::Number(left), Value::Number(right)) => compare_numbers(left, right),
         (Value::Bool(left), Value::Bool(right)) => left.cmp(right),
         (Value::String(left), Value::String(right)) => left.cmp(right),
         (Value::Null, Value::Null) => Ordering::Equal,
-        _ => value_to_filter_string(left).cmp(&value_to_filter_string(right)),
+        _ => type_rank(left)
+            .cmp(&type_rank(right))
+            .then_with(|| value_to_filter_string(left).cmp(&value_to_filter_string(right))),
+    }
+}
+
+/// JSON numbers are finite, so the `f64` comparison is total. Integers that share one `f64` are
+/// then ordered exactly, after the float of the same value.
+fn compare_numbers(left: &Number, right: &Number) -> Ordering {
+    const EXACT_INTEGERS: f64 = (1_u64 << f64::MANTISSA_DIGITS) as f64;
+    let [left_float, right_float] = [left, right].map(|number| number.as_f64().unwrap_or_default());
+    let ordering = left_float.partial_cmp(&right_float).unwrap_or(Ordering::Equal);
+    if ordering.is_ne() || left_float.abs() < EXACT_INTEGERS {
+        return ordering;
+    }
+    left.as_i128().cmp(&right.as_i128())
+}
+
+fn type_rank(value: &Value) -> u8 {
+    match value {
+        Value::Null => 0,
+        Value::Bool(_) => 1,
+        Value::Number(_) => 2,
+        Value::String(_) => 3,
+        Value::Array(_) | Value::Object(_) => 4,
     }
 }
