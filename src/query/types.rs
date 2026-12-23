@@ -64,6 +64,15 @@ pub struct PaginationWindow {
     pub end: usize,
 }
 
+impl FilterCondition {
+    /// The same condition on another field.
+    pub fn with_field_path(mut self, field_path: String) -> Self {
+        self.field_segments = field_path.split('.').map(str::to_string).collect();
+        self.field_path = field_path;
+        self
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct ParsedCollectionQuery {
     pub filters: Vec<FilterCondition>,

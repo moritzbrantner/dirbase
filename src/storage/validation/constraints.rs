@@ -1,10 +1,36 @@
+use std::collections::HashMap;
+
 use serde_json::Value;
 
-use crate::schema::{ColumnSchema, ColumnType, temporal};
+use crate::schema::{ColumnSchema, ColumnType, DeclaredTableSchema, temporal};
+
+/// A compiled column pattern; `None` if it is not a valid expression, which no value matches.
+pub(super) type ColumnPattern = Option<regex::Regex>;
+
+/// A declared table with its column patterns compiled once for all rows.
+pub(super) struct CompiledTable<'a> {
+    pub(super) table: &'a DeclaredTableSchema,
+    pub(super) patterns: HashMap<&'a str, ColumnPattern>,
+}
+
+impl<'a> CompiledTable<'a> {
+    pub(super) fn new(table: &'a DeclaredTableSchema) -> Self {
+        let patterns = table
+            .columns
+            .iter()
+            .filter_map(|(name, column)| {
+                let pattern = column.pattern.as_ref()?;
+                Some((name.as_str(), regex::Regex::new(pattern).ok()))
+            })
+            .collect();
+        Self { table, patterns }
+    }
+}
 
 pub(super) fn validate_column_constraints(
     value: &Value,
     column: &ColumnSchema,
+    pattern: Option<&ColumnPattern>,
 ) -> Result<(), &'static str> {
     if let Some(enum_values) = &column.enum_values {
         let Some(text) = value.as_str() else {
@@ -23,8 +49,8 @@ pub(super) fn validate_column_constraints(
         if column.max_length.is_some_and(|max| length > max) {
             return Err("max_length");
         }
-        if let Some(pattern) = &column.pattern
-            && !regex::Regex::new(pattern).map(|regex| regex.is_match(text)).unwrap_or(false)
+        if let Some(pattern) = pattern
+            && !pattern.as_ref().is_some_and(|regex| regex.is_match(text))
         {
             return Err("pattern");
         }

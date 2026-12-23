@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
@@ -74,10 +77,14 @@ pub(crate) struct GraphqlPageValue {
     pub(crate) object: JsonMap<String, JsonValue>,
 }
 
+/// Per-request snapshots of related resources and their row positions by column value.
 #[derive(Default)]
 pub(crate) struct GraphqlRelationCache {
     pub(crate) resources: tokio::sync::Mutex<BTreeMap<String, Arc<JsonValue>>>,
+    pub(crate) indexes: tokio::sync::Mutex<BTreeMap<(String, String), Arc<ColumnIndex>>>,
 }
+
+pub(crate) type ColumnIndex = HashMap<String, Vec<usize>>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct LoadedResourceSchema {

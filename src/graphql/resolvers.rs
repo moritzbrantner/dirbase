@@ -5,16 +5,12 @@ use axum::http::StatusCode;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use crate::{
-    app::AppState,
-    error::AppError,
-    query::filters::value_to_filter_string,
-    relations::{build_relation_lookup, resolve_related_row_in_lookup},
-    schema::ManyToManyRelation,
-    storage::load_resource,
+    app::AppState, error::AppError, query::filters::value_to_filter_string,
+    schema::ManyToManyRelation, storage::load_resource,
 };
 
 use super::{
-    types::GraphqlRelationCache,
+    types::{ColumnIndex, GraphqlRelationCache},
     values::{app_error_to_graphql, typed_object_value},
 };
 
@@ -37,6 +33,11 @@ pub(crate) async fn resolve_graphql_related_row(
             format!("Cannot resolve relation '{source_column}' for resource '{resource}'"),
         )
     })?;
+    let Some(source_value) =
+        source_object.get(source_column).filter(|value| !value.is_null() && !value.is_object())
+    else {
+        return Ok(None);
+    };
     let target_resource = load_cached_graphql_resource(cache, state, &fk.target_table).await?;
     let target_items = target_resource.as_array().ok_or_else(|| {
         AppError::new(
@@ -44,8 +45,34 @@ pub(crate) async fn resolve_graphql_related_row(
             format!("Embedded resource '{}' is not a JSON array", fk.target_table),
         )
     })?;
-    let lookup = build_relation_lookup(target_items, &fk.target_column);
-    Ok(resolve_related_row_in_lookup(source_object, source_column, &lookup))
+    let index = column_index(cache, &fk.target_table, &fk.target_column, target_items).await;
+    let position =
+        index.get(&value_to_filter_string(source_value)).and_then(|positions| positions.last());
+    Ok(position.map(|position| target_items[*position].clone()))
+}
+
+/// Row positions of `items` by the text form of `column`, built once per request.
+async fn column_index(
+    cache: &GraphqlRelationCache,
+    resource: &str,
+    column: &str,
+    items: &[JsonValue],
+) -> Arc<ColumnIndex> {
+    let mut indexes = cache.indexes.lock().await;
+    let index = indexes.entry((resource.to_string(), column.to_string())).or_insert_with(|| {
+        let mut index = ColumnIndex::new();
+        for (position, item) in items.iter().enumerate() {
+            if let Some(value) = item.as_object().and_then(|object| object.get(column)) {
+                index.entry(value_to_filter_string(value)).or_default().push(position);
+            }
+        }
+        Arc::new(index)
+    });
+    index.clone()
+}
+
+fn is_reference(value: &JsonValue) -> bool {
+    !value.is_null() && !value.is_object() && !value.is_array()
 }
 
 pub(crate) async fn load_cached_graphql_resource(
@@ -84,28 +111,18 @@ pub(crate) async fn resolve_graphql_many_to_many_rows(
         GraphqlError::new(format!("Resource '{}' is not a JSON array", relation.through_table))
     })?;
 
-    let mut target_ids = BTreeSet::new();
-    for row in through_items {
-        let Some(object) = row.as_object() else {
-            continue;
-        };
-        let Some(candidate) = object.get(&relation.source_column) else {
-            continue;
-        };
-        if candidate.is_null() || candidate.is_object() || candidate.is_array() {
-            continue;
-        }
-        if value_to_filter_string(candidate) != source_value {
-            continue;
-        }
-        let Some(target_value) = object.get(&relation.through_target_column) else {
-            continue;
-        };
-        if target_value.is_null() || target_value.is_object() || target_value.is_array() {
-            continue;
-        }
-        target_ids.insert(value_to_filter_string(target_value));
-    }
+    let through_index =
+        column_index(cache, &relation.through_table, &relation.source_column, through_items).await;
+    let target_ids = through_index
+        .get(&source_value)
+        .into_iter()
+        .flatten()
+        .filter_map(|position| through_items[*position].as_object())
+        .filter(|row| row.get(&relation.source_column).is_some_and(is_reference))
+        .filter_map(|row| row.get(&relation.through_target_column))
+        .filter(|target| is_reference(target))
+        .map(value_to_filter_string)
+        .collect::<BTreeSet<_>>();
 
     if target_ids.is_empty() {
         return Ok(Vec::new());
@@ -118,18 +135,19 @@ pub(crate) async fn resolve_graphql_many_to_many_rows(
         GraphqlError::new(format!("Resource '{}' is not a JSON array", relation.target_table))
     })?;
 
-    let values = target_items
+    let target_index =
+        column_index(cache, &relation.target_table, &relation.target_column, target_items).await;
+    let mut positions = target_ids
         .iter()
-        .filter_map(|item| item.as_object())
-        .filter_map(|object| {
-            let id = object.get(&relation.target_column)?;
-            (!id.is_null()
-                && !id.is_object()
-                && !id.is_array()
-                && target_ids.contains(&value_to_filter_string(id)))
-            .then(|| typed_object_value(target_type_name, object.clone()))
-        })
+        .filter_map(|id| target_index.get(id))
+        .flatten()
+        .copied()
         .collect::<Vec<_>>();
-
-    Ok(values)
+    positions.sort_unstable();
+    Ok(positions
+        .into_iter()
+        .filter_map(|position| target_items[position].as_object())
+        .filter(|row| row.get(&relation.target_column).is_some_and(is_reference))
+        .map(|row| typed_object_value(target_type_name, row.clone()))
+        .collect())
 }
