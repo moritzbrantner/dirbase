@@ -8,7 +8,7 @@ use crate::{
     schema::{ColumnSchema, ColumnType, TableSchema},
 };
 
-use super::types::{ComparableValue, FilterCondition, FilterOperator};
+use super::types::{ComparableValue, FilterCondition, FilterOperator, parse_number};
 
 pub fn filter_collection_data(
     data: Value,
@@ -59,8 +59,9 @@ fn matches_filter(
         FilterOperator::IsNotNull => !actual.is_null(),
         FilterOperator::Eq => compare_with_prepared(actual, condition, column)
             .is_some_and(|cmp| cmp == Ordering::Equal),
+        // A value of another type differs; a missing value never does.
         FilterOperator::Ne => compare_with_prepared(actual, condition, column)
-            .is_some_and(|cmp| cmp != Ordering::Equal),
+            .map_or(!actual.is_null(), |cmp| cmp != Ordering::Equal),
         FilterOperator::Lt => compare_with_prepared(actual, condition, column)
             .is_some_and(|cmp| cmp == Ordering::Less),
         FilterOperator::Lte => compare_with_prepared(actual, condition, column)
@@ -69,8 +70,8 @@ fn matches_filter(
             .is_some_and(|cmp| cmp == Ordering::Greater),
         FilterOperator::Gte => compare_with_prepared(actual, condition, column)
             .is_some_and(|cmp| cmp == Ordering::Greater || cmp == Ordering::Equal),
-        FilterOperator::In => condition.prepared_in_values.iter().any(|prepared| {
-            compare_with_prepared_value(actual, prepared, &condition.value, column)
+        FilterOperator::In => condition.in_values.iter().any(|(raw, prepared)| {
+            compare_with_prepared_value(actual, prepared, raw, column)
                 .is_some_and(|cmp| cmp == Ordering::Equal)
         }),
         FilterOperator::Contains => {
@@ -111,15 +112,15 @@ fn coerce_actual_value(actual: &Value, column: Option<&ColumnSchema>) -> Option<
     if let Some(column) = column {
         return coerce_actual_for_column(actual, column);
     }
-    if let Some(number) = actual.as_f64() {
-        return Some(ComparableValue::Number(number));
+    if let Value::Number(number) = actual {
+        return comparable_number(number);
     }
     if let Some(boolean) = actual.as_bool() {
         return Some(ComparableValue::Bool(boolean));
     }
     if let Some(text) = actual.as_str() {
-        if let Ok(number) = text.parse::<f64>() {
-            return Some(ComparableValue::Number(number));
+        if let Some(number) = parse_number(text) {
+            return Some(number);
         }
         if let Ok(boolean) = text.parse::<bool>() {
             return Some(ComparableValue::Bool(boolean));
@@ -131,13 +132,10 @@ fn coerce_actual_value(actual: &Value, column: Option<&ColumnSchema>) -> Option<
 fn coerce_actual_for_column(actual: &Value, column: &ColumnSchema) -> Option<ComparableValue> {
     match column.column_type {
         ColumnType::Integer | ColumnType::Float | ColumnType::BigInteger | ColumnType::Decimal => {
-            if let Some(number) = actual.as_f64() {
-                Some(ComparableValue::Number(number))
+            if let Value::Number(number) = actual {
+                comparable_number(number)
             } else {
-                actual
-                    .as_str()
-                    .and_then(|text| text.parse::<f64>().ok())
-                    .map(ComparableValue::Number)
+                actual.as_str().and_then(parse_number)
             }
         }
         ColumnType::Boolean => {
@@ -166,7 +164,7 @@ fn coerce_expected_value(expected: &str, column: Option<&ColumnSchema>) -> Optio
             ColumnType::Integer
             | ColumnType::Float
             | ColumnType::BigInteger
-            | ColumnType::Decimal => expected.parse::<f64>().ok().map(ComparableValue::Number),
+            | ColumnType::Decimal => parse_number(expected),
             ColumnType::Boolean => expected.parse::<bool>().ok().map(ComparableValue::Bool),
             ColumnType::String
             | ColumnType::Json
@@ -175,16 +173,30 @@ fn coerce_expected_value(expected: &str, column: Option<&ColumnSchema>) -> Optio
             | ColumnType::Uuid => Some(ComparableValue::String(expected.to_string())),
         };
     }
-    if let Ok(number) = expected.parse::<f64>() {
-        return Some(ComparableValue::Number(number));
+    if let Some(number) = parse_number(expected) {
+        return Some(number);
     }
     if let Ok(boolean) = expected.parse::<bool>() {
         return Some(ComparableValue::Bool(boolean));
     }
     Some(ComparableValue::String(expected.to_string()))
 }
+fn comparable_number(number: &serde_json::Number) -> Option<ComparableValue> {
+    match number.as_i128() {
+        Some(integer) => Some(ComparableValue::Integer(integer)),
+        None => number.as_f64().map(ComparableValue::Number),
+    }
+}
+
 fn compare_comparable_values(left: &ComparableValue, right: &ComparableValue) -> Option<Ordering> {
     match (left, right) {
+        (ComparableValue::Integer(left), ComparableValue::Integer(right)) => Some(left.cmp(right)),
+        (ComparableValue::Integer(left), ComparableValue::Number(right)) => {
+            (*left as f64).partial_cmp(right)
+        }
+        (ComparableValue::Number(left), ComparableValue::Integer(right)) => {
+            left.partial_cmp(&(*right as f64))
+        }
         (ComparableValue::Null, ComparableValue::Null) => Some(Ordering::Equal),
         (ComparableValue::Number(left), ComparableValue::Number(right)) => left.partial_cmp(right),
         (ComparableValue::Bool(left), ComparableValue::Bool(right)) => Some(left.cmp(right)),
