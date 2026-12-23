@@ -12,6 +12,7 @@ pub fn find_item_index_by_key(items: &[Value], key_name: &str, id: &str) -> Opti
     items.iter().position(|item| id_matches(item, key_name, id))
 }
 
+/// Position of each id. The first of several items with one id wins, as in `find_item_by_key`.
 pub fn build_id_index(
     value: &Value,
     table: Option<&TableSchema>,
@@ -27,15 +28,15 @@ pub fn build_id_index(
         };
         match id_value {
             Value::Number(number) => {
-                index.insert(number.to_string(), position);
+                index.entry(number.to_string()).or_insert(position);
                 has_any_id = true;
             }
             Value::String(text) => {
-                index.insert(text.clone(), position);
+                index.entry(text.clone()).or_insert(position);
                 has_any_id = true;
             }
             Value::Bool(value) => {
-                index.insert(value.to_string(), position);
+                index.entry(value.to_string()).or_insert(position);
                 has_any_id = true;
             }
             _ => {}
@@ -45,11 +46,13 @@ pub fn build_id_index(
     has_any_id.then_some(index)
 }
 
+/// One more than the largest numeric id, whether it is stored as a number or as text.
 pub fn next_numeric_id(items: &[Value], key_name: &str) -> i64 {
     items
         .iter()
         .filter_map(|item| item.as_object().and_then(|obj| obj.get(key_name)))
-        .filter_map(|id| id.as_i64())
+        .filter_map(|id| id.as_i64().or_else(|| id.as_str()?.parse().ok()))
+        .filter(|id| *id < i64::MAX)
         .max()
         .map_or(1, |max| max + 1)
 }
@@ -176,6 +179,24 @@ mod tests {
     #[test]
     fn next_numeric_id_returns_one_for_empty_array() {
         assert_eq!(next_numeric_id(&[], "id"), 1);
+    }
+
+    #[test]
+    fn id_index_and_scan_agree_on_duplicate_ids() {
+        let items = json!([{"id": 1, "name": "first"}, {"id": "1", "name": "second"}]);
+        let index = build_id_index(&items, None).expect("index");
+        assert_eq!(
+            index.get("1").copied(),
+            find_item_index_by_key(items.as_array().expect("array"), "id", "1")
+        );
+    }
+
+    #[test]
+    fn next_numeric_id_continues_numeric_strings_and_stays_in_range() {
+        let items = json!([{"id": "1"}, {"id": "7"}, {"id": "user-9"}]);
+        assert_eq!(next_numeric_id(items.as_array().expect("array"), "id"), 8);
+        let items = json!([{"id": 3}, {"id": i64::MAX}]);
+        assert_eq!(next_numeric_id(items.as_array().expect("array"), "id"), 4);
     }
 
     #[test]
