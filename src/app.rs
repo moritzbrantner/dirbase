@@ -325,6 +325,21 @@ impl AppState {
         self.resource_lock(resource).await.write_owned().await
     }
 
+    /// Write locks for code outside the async runtime, taken in the order all callers use.
+    pub fn blocking_write_locks_for_resources(
+        &self,
+        resources: &BTreeSet<String>,
+    ) -> Vec<OwnedRwLockWriteGuard<()>> {
+        let locks = {
+            let mut locks = self.resource_locks.blocking_write();
+            resources
+                .iter()
+                .map(|resource| locks.entry(resource.clone()).or_default().clone())
+                .collect::<Vec<_>>()
+        };
+        locks.into_iter().map(RwLock::blocking_write_owned).collect()
+    }
+
     pub async fn read_locks_for_resources(
         &self,
         resources: &[String],

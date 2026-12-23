@@ -279,28 +279,24 @@ fn delete_json_resource_file(file: &Path, resource: &str) -> Result<(), AppError
 }
 
 fn write_json_atomically_unlocked(file: &Path, payload: &str) -> Result<(), AppError> {
-    let temp_file = temp_file_path(file);
-    let mut handle = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&temp_file)
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // Renaming onto a symlink would replace the link and leave the file it points to unchanged.
+    let target = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let temp_file = temp_file_path(&target);
+    replace_with_temp_file(&target, &temp_file, payload).map_err(|e| {
+        let _ = std::fs::remove_file(&temp_file);
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    })
+}
 
-    handle
-        .write_all(payload.as_bytes())
-        .and_then(|_| handle.flush())
-        .and_then(|_| handle.sync_all())
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    std::fs::rename(&temp_file, file)
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    if let Some(parent) = file.parent() {
-        sync_parent_dir(parent)
-            .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+fn replace_with_temp_file(target: &Path, temp_file: &Path, payload: &str) -> std::io::Result<()> {
+    let mut handle = OpenOptions::new().create_new(true).write(true).open(temp_file)?;
+    if let Ok(metadata) = std::fs::metadata(target) {
+        handle.set_permissions(metadata.permissions())?;
     }
-
-    Ok(())
+    handle.write_all(payload.as_bytes())?;
+    handle.sync_all()?;
+    std::fs::rename(temp_file, target)?;
+    target.parent().map_or(Ok(()), sync_parent_dir)
 }
 
 fn write_resource_in_db_file(file: &Path, resource: &str, value: &Value) -> Result<(), AppError> {
@@ -628,5 +624,35 @@ mod tests {
             err.message
                 .contains("Resource name must only contain letters, numbers, underscore, and dash")
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn persisting_keeps_symlinks_and_file_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let folder = temp.path().join("data");
+        std::fs::create_dir(&folder).expect("create folder");
+        let shared = temp.path().join("shared-users.json");
+        std::fs::write(&shared, "[]\n").expect("write shared file");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+        let link = folder.join("users.json");
+        std::os::unix::fs::symlink(&shared, &link).expect("symlink");
+
+        persist_resource_value(
+            &DataSource::Folder(folder.clone()),
+            &link,
+            "users",
+            Arc::new(json!([{"id": 1}])),
+        )
+        .await
+        .expect("persist");
+
+        assert!(std::fs::symlink_metadata(&link).expect("link").is_symlink());
+        let stored = std::fs::read_to_string(&shared).expect("read shared file");
+        assert_eq!(serde_json::from_str::<Value>(&stored).expect("json"), json!([{"id": 1}]));
+        let mode = std::fs::metadata(&shared).expect("metadata").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

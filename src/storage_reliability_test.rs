@@ -5,8 +5,45 @@ mod support;
 
 use support::{
     TestDatasetBuilder, TestServerBuilder, assert_status, http_request, parse_json_body,
-    spawn_file_server, wait_for_http,
+    spawn_file_server, spawn_folder_server, wait_for_http,
 };
+
+#[test]
+fn watcher_does_not_undo_api_writes_made_while_it_reads_a_file() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    let users_path = temp.path().join("users.json");
+    let rows = (1..=1500)
+        .map(|id| serde_json::json!({"id": id, "name": format!("Seed {id}")}))
+        .collect::<Vec<_>>();
+    fs::write(&users_path, serde_json::to_string(&rows).expect("rows")).expect("write users");
+
+    let (_child, bind_addr) = spawn_folder_server(temp.path(), false);
+    for _ in 0..60 {
+        let created = http_request(&bind_addr, "POST", "/users", Some(r#"{"name":"New"}"#));
+        assert!(created.starts_with("HTTP/1.1 201 Created\r\n"), "{created}");
+    }
+
+    let stored: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&users_path).expect("read users")).expect("json");
+    assert_eq!(stored.as_array().expect("array").len(), 1560);
+}
+
+#[test]
+fn watcher_file_mode_still_sees_external_edits_after_an_api_write() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    let db_path = temp.path().join("db.json");
+    fs::write(&db_path, r#"{"users":[{"id":1,"name":"Ada"}]}"#).expect("write db");
+
+    let (_child, bind_addr) = spawn_file_server(&db_path);
+    let created = http_request(&bind_addr, "POST", "/users", Some(r#"{"name":"Lin"}"#));
+    assert!(created.starts_with("HTTP/1.1 201 Created\r\n"), "{created}");
+
+    fs::write(&db_path, r#"{"users":[{"id":1,"name":"Edited by hand"}]}"#).expect("edit db");
+    let users = wait_for_http(&bind_addr, "GET", "/users", None, |response| {
+        response.contains("Edited by hand")
+    });
+    assert!(users.contains("Edited by hand"), "{users}");
+}
 
 #[test]
 fn folder_invalid_json_marks_ready_false_and_recovers() {
