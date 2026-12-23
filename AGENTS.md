@@ -28,7 +28,7 @@ Use the latest stable Bun for JS/UI commands and the Rust toolchain from `rust-t
 - Format: `bun run format`
 - Format check: `bun run format:check`
 - Rust production build: `bun run build`
-- Rebuild checked-in UI bundle: `bun run build:ui`
+- Standalone UI bundle in the ignored `ui/dist/` (Cargo builds do not read it): `bun run build:ui`
 - Build JS package wrapper: `bun run build:js`
 - Repo hygiene report: `bun run hygiene`
 - Full CI-style test script: `bash scripts/run_repo_tests.sh`
@@ -43,23 +43,15 @@ Do not add a root `release` or `publish` command unless the release process chan
 - `target/`, `node_modules/`, coverage folders, Playwright reports, and benchmark work directories: generated local artifacts.
 - Benchmark vendored comparison projects under `benchmarks/json-server/` and `benchmarks/json-graphql-server/`: avoid changes unless the task is specifically about benchmarks.
 
-## Search And Orientation
-
-- Prefer `rg --files` for file discovery and `rg '<term>'` for text search.
-- Use `cargo test -- --list` to inspect Rust test targets.
-- Use `bun run --cwd ui test -- <pattern>` for focused Vitest runs.
-
 ## Verification Notes
 
 - Run targeted checks first for small changes, then `bun run verify` for broad or cross-stack changes.
 - `scripts/run_repo_tests.sh` is intentionally expensive: it runs Rust tests, validates the test matrix, typechecks UI, runs UI unit tests, UI coverage, Playwright E2E, and JS wrapper tests.
 - Playwright E2E may require Chromium installation: `cd ui && bunx playwright install --with-deps chromium`.
-- Do not run `cd ui && bun test`; it uses Bun's test runner instead of Vitest and can produce false failures.
+- Do not run `cd ui && bun test`; it uses Bun's test runner instead of Vitest and can produce false failures. For a focused run use `bun run --cwd ui test -- <pattern>`.
 - Use `bun run hygiene` before handing off if generated files or local data may have been created.
 
 ## Coding Rules
 
-- Apply clean code principles to every change: prefer clear names, small focused functions, low duplication, explicit data flow, and existing project patterns over new abstractions.
 - Keep refactors behavior-preserving unless the user explicitly requests behavior changes.
 - When duplicate logic appears across Rust, UI, or JS modules, extract a shared helper in the nearest appropriate module instead of editing copies independently.
-- Run the relevant tests after changes. For broad repository changes, use `bun run verify` or `scripts/run_repo_tests.sh`.
