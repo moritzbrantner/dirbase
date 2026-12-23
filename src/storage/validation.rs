@@ -13,6 +13,7 @@ mod types;
 mod uniqueness;
 
 use columns::validate_declared_columns;
+use constraints::CompiledTable;
 use types::declared_schema_expects_object;
 use uniqueness::{validate_primary_key_uniqueness, validate_unique_constraints};
 
@@ -76,6 +77,7 @@ fn validate_array_resource_data(
     array: &[Value],
     table: &DeclaredTableSchema,
 ) -> Result<(), AppError> {
+    let compiled = CompiledTable::new(table);
     for (index, item) in array.iter().enumerate() {
         let object = item.as_object().ok_or_else(|| {
             AppError::new(
@@ -84,7 +86,7 @@ fn validate_array_resource_data(
             )
         })?;
         validate_declared_columns(
-            table,
+            &compiled,
             |column_name| object.get(column_name),
             |column_name| {
                 format!(
@@ -123,7 +125,7 @@ fn validate_object_resource_data(
     table: &DeclaredTableSchema,
 ) -> Result<(), AppError> {
     validate_declared_columns(
-        table,
+        &CompiledTable::new(table),
         |column_name| object.get(column_name),
         |column_name| format!("Resource '{resource}' is missing non-null column '{column_name}'"),
         |column_name| format!("Resource '{resource}' has null for non-null column '{column_name}'"),

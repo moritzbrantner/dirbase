@@ -8,8 +8,8 @@ use crate::{
     app::AppState,
     error::AppError,
     query::filters::{
-        FilterCondition, SortColumn, filter_collection_data, get_value_at_path,
-        sort_collection_data,
+        FilterCondition, SortColumn, filter_collection_refs, get_value_at_path,
+        sort_collection_refs,
     },
     storage::load_resource,
 };
@@ -20,10 +20,19 @@ use super::{
 };
 
 pub(crate) async fn run_sql_query(state: AppState, query: String) -> Result<Json<Value>, AppError> {
-    let parsed = parse_sql_query(&query, &state).await?;
+    let mut parsed = parse_sql_query(&query, &state).await?;
     let lock_resources = sql_lock_resources(&parsed);
     let _guards = state.read_locks_for_resources(&lock_resources).await;
-    let rows = materialize_sql_rows(&state, &parsed).await?;
+    let base = load_resource(&state, &parsed.resource).await?;
+    let joined;
+    let rows = if parsed.joins.is_empty() {
+        // Without joins the stored rows are read in place, so qualified columns lose their prefix.
+        unqualify_columns(&mut parsed);
+        object_rows(&base)?
+    } else {
+        joined = materialize_joined_rows(&state, &parsed, &base).await?;
+        joined.as_slice()
+    };
     let scanned_rows = rows.len();
     if scanned_rows > state.config.max_sql_scan_rows {
         return Err(AppError::payload_too_large(format!(
@@ -33,35 +42,16 @@ pub(crate) async fn run_sql_query(state: AppState, query: String) -> Result<Json
         .with_code(crate::error::ERROR_CODE_UNSUPPORTED_FEATURE));
     }
 
-    let filtered = if parsed.filters.is_empty() {
-        Value::Array(rows.clone())
-    } else {
-        filter_collection_data(Value::Array(rows.clone()), &parsed.filters, None)?
-    };
-    let sorted = if parsed.sort_columns.is_empty() {
-        filtered
-    } else {
-        sort_collection_data(filtered, &parsed.sort_columns)?
-    };
-    let paginated_rows = if let Some(pagination) = parsed.pagination {
+    let mut selected = filter_collection_refs(rows, &parsed.filters, None);
+    if !parsed.sort_columns.is_empty() {
+        sort_collection_refs(&mut selected, &parsed.sort_columns);
+    }
+    if let Some(pagination) = parsed.pagination {
         let offset = parse_exact_sql_offset(&query)?;
-        sorted
-            .as_array()
-            .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "Resource is not a JSON array"))?
-            .iter()
-            .skip(offset)
-            .take(pagination.per_page)
-            .cloned()
-            .collect()
-    } else {
-        sorted
-            .as_array()
-            .cloned()
-            .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "Resource is not a JSON array"))?
-    };
+        selected = selected.into_iter().skip(offset).take(pagination.per_page).collect();
+    }
 
-    let rows = apply_column_selection(paginated_rows, parsed.selected_columns)?;
-    let row_count = rows.len();
+    let row_count = selected.len();
     if row_count > state.config.max_sql_selected_rows {
         return Err(AppError::bad_request(
             format!(
@@ -71,10 +61,65 @@ pub(crate) async fn run_sql_query(state: AppState, query: String) -> Result<Json
         )
         .with_code(crate::error::ERROR_CODE_UNSUPPORTED_FEATURE));
     }
+    let rows = selected.into_iter().map(|row| output_row(row, &parsed)).collect::<Vec<_>>();
 
     Ok(Json(
         serde_json::json!({ "dialect": "generic", "query": query, "row_count": row_count, "rows": rows }),
     ))
+}
+
+fn object_rows(resource: &Value) -> Result<&[Value], AppError> {
+    let rows = resource
+        .as_array()
+        .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "Resource is not a JSON array"))?;
+    if rows.iter().any(|row| !row.is_object()) {
+        return Err(AppError::new(StatusCode::BAD_REQUEST, "Resource row is not a JSON object"));
+    }
+    Ok(rows)
+}
+
+fn unqualify_columns(parsed: &mut ParsedSqlQuery) {
+    let (resource, alias) = (parsed.resource.as_str(), parsed.resource_alias.as_str());
+    let unqualified = |path: &str| {
+        path.split_once('.')
+            .filter(|(prefix, _)| *prefix == resource || *prefix == alias)
+            .map(|(_, column)| column.to_string())
+    };
+    parsed.filters = std::mem::take(&mut parsed.filters)
+        .into_iter()
+        .map(|filter| match unqualified(&filter.field_path) {
+            Some(column) => filter.with_field_path(column),
+            None => filter,
+        })
+        .collect();
+    for sort in &mut parsed.sort_columns {
+        if let Some(column) = unqualified(&sort.field_path) {
+            sort.field_path = column;
+        }
+    }
+    for projection in parsed.selected_columns.iter_mut().flatten() {
+        if let Some(column) = unqualified(&projection.source) {
+            projection.source = column;
+        }
+    }
+}
+
+fn output_row(row: &Value, parsed: &ParsedSqlQuery) -> Value {
+    match (&parsed.selected_columns, row) {
+        (Some(columns), _) => Value::Object(
+            columns
+                .iter()
+                .map(|column| {
+                    let value = get_value_at_path(row, &column.source).cloned();
+                    (column.output.clone(), value.unwrap_or(Value::Null))
+                })
+                .collect(),
+        ),
+        (None, Value::Object(object)) if parsed.joins.is_empty() => {
+            build_base_sql_row(&parsed.resource, &parsed.resource_alias, object.clone())
+        }
+        (None, row) => row.clone(),
+    }
 }
 
 fn parse_exact_sql_offset(query: &str) -> Result<usize, AppError> {
@@ -107,28 +152,16 @@ fn sql_lock_resources(parsed: &ParsedSqlQuery) -> Vec<String> {
     resources
 }
 
-async fn materialize_sql_rows(
+async fn materialize_joined_rows(
     state: &AppState,
     parsed: &ParsedSqlQuery,
+    base: &Value,
 ) -> Result<Vec<Value>, AppError> {
-    let base = load_resource(state, &parsed.resource).await?;
-    let base_value = base.as_ref().clone();
-    let base_rows = base_value
-        .as_array()
-        .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "Resource is not a JSON array"))?;
-    let mut joined_rows = base_rows
+    let mut joined_rows = object_rows(base)?
         .iter()
-        .map(|row| {
-            let object = row.as_object().ok_or_else(|| {
-                AppError::new(StatusCode::BAD_REQUEST, "Resource row is not a JSON object")
-            })?;
-            Ok(build_base_sql_row(&parsed.resource, &parsed.resource_alias, object.clone()))
-        })
-        .collect::<Result<Vec<_>, AppError>>()?;
-
-    if parsed.joins.is_empty() {
-        return Ok(joined_rows);
-    }
+        .filter_map(Value::as_object)
+        .map(|row| build_base_sql_row(&parsed.resource, &parsed.resource_alias, row.clone()))
+        .collect::<Vec<_>>();
 
     let mut join_data = HashMap::<String, Vec<Map<String, Value>>>::new();
     for join in &parsed.joins {
@@ -204,32 +237,6 @@ fn value_to_lookup_key(value: &Value) -> String {
         Value::String(text) => text.clone(),
         _ => serde_json::to_string(value).unwrap_or_else(|_| "null".to_string()),
     }
-}
-
-pub(crate) fn apply_column_selection(
-    rows: Vec<Value>,
-    selected_columns: Option<Vec<ParsedSqlProjection>>,
-) -> Result<Vec<Value>, AppError> {
-    let Some(selected_columns) = selected_columns else {
-        return Ok(rows);
-    };
-    rows.into_iter()
-        .map(|row| {
-            let object = row.as_object().ok_or_else(|| {
-                AppError::new(StatusCode::BAD_REQUEST, "Resource row is not a JSON object")
-            })?;
-            let mut projected = serde_json::Map::new();
-            for column in &selected_columns {
-                projected.insert(
-                    column.output.clone(),
-                    get_value_at_path(&Value::Object(object.clone()), &column.source)
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                );
-            }
-            Ok(Value::Object(projected))
-        })
-        .collect()
 }
 
 pub(crate) fn validate_sql_query_fields(

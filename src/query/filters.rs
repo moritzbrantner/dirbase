@@ -7,6 +7,7 @@ pub use super::pagination::{
     paginate_collection_data, paginate_collection_refs, pagination_window,
 };
 pub use super::parser::parse_collection_query_params;
+#[allow(unused_imports)]
 pub use super::sort::{sort_collection_data, sort_collection_refs};
 #[allow(unused_imports)]
 pub use super::types::{

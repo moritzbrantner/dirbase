@@ -10,6 +10,7 @@ use crate::{
 
 use super::types::{ComparableValue, FilterCondition, FilterOperator, parse_number};
 
+#[allow(dead_code)]
 pub fn filter_collection_data(
     data: Value,
     filters: &[FilterCondition],

@@ -10,6 +10,7 @@ use super::{
     types::SortColumn,
 };
 
+#[allow(dead_code)]
 pub fn sort_collection_data(data: Value, sort_columns: &[SortColumn]) -> Result<Value, AppError> {
     let items = data
         .as_array()
