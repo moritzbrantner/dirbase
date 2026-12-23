@@ -15,7 +15,8 @@ use tokio::sync::RwLock;
 use crate::{
     app::{AppState, CachedResource, DataSource, GraphqlStore, HealthState, SchemaStore},
     schema::{
-        infer_schema_from_data_source, infer_table_from_value, load_schema, replace_inferred_tables,
+        infer_schema_from_data_source, infer_table_from_value, load_schema, primary_key_name,
+        replace_inferred_tables,
     },
     storage::{
         cached_resource_from_value, is_reserved_resource_name, is_valid_resource_name,
@@ -47,9 +48,15 @@ pub fn start_resource_watcher(
             }
         };
 
-        let watch_path = match &*data_source {
+        // A single file is watched through its folder: saving it by rename replaces the file, and
+        // a watch on the file itself would stay with the replaced one.
+        let watch_source = match &*data_source {
+            DataSource::Folder(folder) => DataSource::Folder(folder.clone()),
+            DataSource::File(file) => DataSource::File(resolve_watched_file(file)),
+        };
+        let watch_path = match &watch_source {
             DataSource::Folder(folder) => folder.clone(),
-            DataSource::File(file) => file.clone(),
+            DataSource::File(file) => file.parent().unwrap_or(Path::new("/")).to_path_buf(),
         };
         let schema_root = match &*data_source {
             DataSource::Folder(folder) => folder.clone(),
@@ -67,13 +74,16 @@ pub fn start_resource_watcher(
         for event in rx {
             match event {
                 Ok(event) => {
-                    if !should_process_watch_event(&data_source, &event) {
+                    if !should_process_watch_event(&watch_source, &event) {
                         continue;
                     }
 
                     let changed_resources = changed_resource_names(&event.paths);
                     let schema_definition_changed =
                         event_touches_schema_definition(&data_source, &event.paths);
+                    // Without the locks, an API write between reading a file and caching it would
+                    // be replaced by the older content, and the next mutation would persist that.
+                    let _guards = app_state.blocking_write_locks_for_resources(&changed_resources);
 
                     match scan_resources(&data_source) {
                         Ok(new_resources) => {
@@ -208,6 +218,15 @@ pub fn start_resource_watcher(
                                                     .tables
                                                     .get(resource)
                                                     .cloned();
+                                                // After an API write the cache already holds this
+                                                // value, validated.
+                                                if cache.get(resource).is_some_and(|cached| {
+                                                    cached.primary_key
+                                                        == primary_key_name(table.as_ref())
+                                                        && cached.value.as_ref() == value
+                                                }) {
+                                                    continue;
+                                                }
                                                 cache.insert(
                                                     resource.clone(),
                                                     cached_resource_from_value(
@@ -249,6 +268,18 @@ pub fn start_resource_watcher(
             }
         }
     });
+}
+
+/// The absolute path of the real file, which may not exist yet.
+fn resolve_watched_file(file: &Path) -> PathBuf {
+    fs::canonicalize(file).unwrap_or_else(|_| {
+        let parent = file.parent().filter(|parent| !parent.as_os_str().is_empty());
+        let folder = fs::canonicalize(parent.unwrap_or(Path::new(".")));
+        match (folder, file.file_name()) {
+            (Ok(folder), Some(name)) => folder.join(name),
+            _ => file.to_path_buf(),
+        }
+    })
 }
 
 fn should_process_watch_event(data_source: &DataSource, event: &Event) -> bool {
