@@ -726,3 +726,136 @@ fn assert_sql_error(bind_addr: &str, query: &str, expected_code: &str, expected_
         "query: {query}\n{response}"
     );
 }
+
+fn sql_rows(bind_addr: &str, query: &str) -> serde_json::Value {
+    let response = http_post_json(bind_addr, "/sql", serde_json::json!({ "query": query }));
+    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "query: {query}\n{response}");
+    let payload: serde_json::Value =
+        serde_json::from_str(parse_http_body(&response)).expect("sql payload");
+    payload["rows"].clone()
+}
+
+#[test]
+fn sql_select_star_returns_only_stored_columns() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    std::fs::write(
+        temp.path().join("guests.json"),
+        r#"[{"id": 1, "name": "Ada", "checked_in": true}, {"id": 2, "name": "Bo", "checked_in": false}]"#,
+    )
+    .expect("write guests");
+
+    let (_child, bind_addr) = spawn_folder_server(temp.path(), false);
+
+    let ada = serde_json::json!([{"checked_in": true, "id": 1, "name": "Ada"}]);
+    assert_eq!(sql_rows(&bind_addr, "SELECT * FROM guests g LIMIT 1"), ada);
+    assert_eq!(sql_rows(&bind_addr, "SELECT * FROM guests LIMIT 1"), ada);
+    assert_eq!(sql_rows(&bind_addr, "SELECT * FROM guests g WHERE g.name = 'Ada'"), ada);
+
+    // The alias and the table name still qualify columns everywhere.
+    assert_eq!(
+        sql_rows(
+            &bind_addr,
+            "SELECT g.name, guests.id FROM guests g WHERE guests.id > 0 AND g.name <> 'Cy' ORDER BY g.id DESC",
+        ),
+        serde_json::json!([{"g.name": "Bo", "guests.id": 2}, {"g.name": "Ada", "guests.id": 1}])
+    );
+
+    assert_sql_error(
+        &bind_addr,
+        "SELECT g.* FROM guests g",
+        "unsupported_feature",
+        "Unsupported SELECT projection",
+    );
+}
+
+#[test]
+fn sql_select_star_keeps_a_column_named_like_the_table() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    std::fs::write(
+        temp.path().join("guests.json"),
+        r#"[{"id": 1, "name": "Ada", "guests": 3}, {"id": 2, "name": "Bo", "guests": 0}]"#,
+    )
+    .expect("write guests");
+
+    let (_child, bind_addr) = spawn_folder_server(temp.path(), false);
+
+    assert_eq!(
+        sql_rows(&bind_addr, "SELECT * FROM guests ORDER BY id"),
+        serde_json::json!([
+            {"id": 1, "name": "Ada", "guests": 3},
+            {"id": 2, "name": "Bo", "guests": 0}
+        ])
+    );
+    assert_eq!(
+        sql_rows(&bind_addr, "SELECT guests, guests.name FROM guests WHERE guests = 3"),
+        serde_json::json!([{"guests": 3, "guests.name": "Ada"}])
+    );
+}
+
+#[test]
+fn sql_select_star_with_join_returns_one_object_per_table_alias() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    std::fs::write(
+        temp.path().join("users.json"),
+        r#"[{"id": 1, "name": "Ada", "t": "kept"}, {"id": 2, "name": "Grace", "t": "kept"}]"#,
+    )
+    .expect("write users");
+    std::fs::write(
+        temp.path().join("teams.json"),
+        r#"[{"id": 10, "user_id": 1, "name": "Core"}, {"id": 11, "user_id": 2, "name": "Infra"}]"#,
+    )
+    .expect("write teams");
+    std::fs::write(
+        temp.path().join("schema.dbml"),
+        r#"
+        Table users {
+          id int [pk]
+          name varchar
+          t varchar
+        }
+
+        Table teams {
+          id int [pk]
+          user_id int [ref: > users.id]
+          name varchar
+        }
+        "#,
+    )
+    .expect("write schema");
+
+    let (_child, bind_addr) = spawn_folder_server(temp.path(), false);
+
+    let ada = serde_json::json!({"id": 1, "name": "Ada", "t": "kept"});
+    let grace = serde_json::json!({"id": 2, "name": "Grace", "t": "kept"});
+    let core = serde_json::json!({"id": 10, "user_id": 1, "name": "Core"});
+    let infra = serde_json::json!({"id": 11, "user_id": 2, "name": "Infra"});
+
+    // Each row holds the tables under their aliases and nothing else: no copy of the FROM table's
+    // columns beside them, and none under its table name.
+    assert_eq!(
+        sql_rows(
+            &bind_addr,
+            "SELECT * FROM users u JOIN teams t ON u.id = t.user_id ORDER BY u.id"
+        ),
+        serde_json::json!([{"u": ada, "t": core}, {"u": grace, "t": infra}])
+    );
+    // Without aliases the table names are the keys.
+    assert_eq!(
+        sql_rows(
+            &bind_addr,
+            "SELECT * FROM users JOIN teams ON users.id = teams.user_id WHERE teams.name = 'Infra'",
+        ),
+        serde_json::json!([{"users": grace, "teams": infra}])
+    );
+
+    // Columns resolve by alias, by table name, and without a table for the FROM table.
+    assert_eq!(
+        sql_rows(
+            &bind_addr,
+            "SELECT name, u.t, users.id, t.name, teams.id FROM users u JOIN teams t ON u.id = t.user_id WHERE name = 'Grace' AND teams.name = 'Infra' ORDER BY users.id",
+        ),
+        serde_json::json!([
+            {"name": "Grace", "u.t": "kept", "users.id": 2, "t.name": "Infra", "teams.id": 11}
+        ])
+    );
+}

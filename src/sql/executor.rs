@@ -30,6 +30,8 @@ pub(crate) async fn run_sql_query(state: AppState, query: String) -> Result<Json
         unqualify_columns(&mut parsed);
         object_rows(&base)?
     } else {
+        // A joined row holds one object per table alias, so every column gets its alias.
+        qualify_columns(&mut parsed);
         joined = materialize_joined_rows(&state, &parsed, &base).await?;
         joined.as_slice()
     };
@@ -78,35 +80,59 @@ fn object_rows(resource: &Value) -> Result<&[Value], AppError> {
     Ok(rows)
 }
 
+/// `g.name` and `guests.name` become `name`, the key in a stored row.
 fn unqualify_columns(parsed: &mut ParsedSqlQuery) {
-    let (resource, alias) = (parsed.resource.as_str(), parsed.resource_alias.as_str());
-    let unqualified = |path: &str| {
+    let (resource, alias) = (parsed.resource.clone(), parsed.resource_alias.clone());
+    rewrite_columns(parsed, |path| {
         path.split_once('.')
             .filter(|(prefix, _)| *prefix == resource || *prefix == alias)
             .map(|(_, column)| column.to_string())
-    };
+    });
+}
+
+/// `name` and `guests.name` become `g.name`, the path in a joined row. A column without a table
+/// belongs to the FROM table; a table name stands for its alias.
+fn qualify_columns(parsed: &mut ParsedSqlQuery) {
+    let tables = std::iter::once((parsed.resource_alias.clone(), parsed.resource.clone()))
+        .chain(parsed.joins.iter().map(|join| (join.alias.clone(), join.resource.clone())))
+        .collect::<Vec<_>>();
+    let base_alias = parsed.resource_alias.clone();
+    rewrite_columns(parsed, |path| {
+        let Some((prefix, column)) = path.split_once('.') else {
+            return Some(format!("{base_alias}.{path}"));
+        };
+        if tables.iter().any(|(alias, _)| alias == prefix) {
+            return None;
+        }
+        let (alias, _) = tables.iter().find(|(_, resource)| resource == prefix)?;
+        Some(format!("{alias}.{column}"))
+    });
+}
+
+/// Replaces each column reference of the query for which `rewrite` returns a new path.
+fn rewrite_columns(parsed: &mut ParsedSqlQuery, rewrite: impl Fn(&str) -> Option<String>) {
     parsed.filters = std::mem::take(&mut parsed.filters)
         .into_iter()
-        .map(|filter| match unqualified(&filter.field_path) {
+        .map(|filter| match rewrite(&filter.field_path) {
             Some(column) => filter.with_field_path(column),
             None => filter,
         })
         .collect();
     for sort in &mut parsed.sort_columns {
-        if let Some(column) = unqualified(&sort.field_path) {
+        if let Some(column) = rewrite(&sort.field_path) {
             sort.field_path = column;
         }
     }
     for projection in parsed.selected_columns.iter_mut().flatten() {
-        if let Some(column) = unqualified(&projection.source) {
+        if let Some(column) = rewrite(&projection.source) {
             projection.source = column;
         }
     }
 }
 
 fn output_row(row: &Value, parsed: &ParsedSqlQuery) -> Value {
-    match (&parsed.selected_columns, row) {
-        (Some(columns), _) => Value::Object(
+    match &parsed.selected_columns {
+        Some(columns) => Value::Object(
             columns
                 .iter()
                 .map(|column| {
@@ -115,10 +141,8 @@ fn output_row(row: &Value, parsed: &ParsedSqlQuery) -> Value {
                 })
                 .collect(),
         ),
-        (None, Value::Object(object)) if parsed.joins.is_empty() => {
-            build_base_sql_row(&parsed.resource, &parsed.resource_alias, object.clone())
-        }
-        (None, row) => row.clone(),
+        // `SELECT *`: the stored row, or with joins one object per table alias.
+        None => row.clone(),
     }
 }
 
@@ -160,7 +184,7 @@ async fn materialize_joined_rows(
     let mut joined_rows = object_rows(base)?
         .iter()
         .filter_map(Value::as_object)
-        .map(|row| build_base_sql_row(&parsed.resource, &parsed.resource_alias, row.clone()))
+        .map(|row| extend_joined_row(&Value::Null, &parsed.resource_alias, row.clone()))
         .collect::<Vec<_>>();
 
     let mut join_data = HashMap::<String, Vec<Map<String, Value>>>::new();
@@ -212,15 +236,6 @@ async fn materialize_joined_rows(
     }
 
     Ok(joined_rows)
-}
-
-fn build_base_sql_row(resource: &str, alias: &str, object: Map<String, Value>) -> Value {
-    let mut root = object.clone();
-    root.insert(resource.to_string(), Value::Object(object.clone()));
-    if alias != resource {
-        root.insert(alias.to_string(), Value::Object(object));
-    }
-    Value::Object(root)
 }
 
 fn extend_joined_row(row: &Value, alias: &str, object: Map<String, Value>) -> Value {

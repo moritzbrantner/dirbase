@@ -98,6 +98,7 @@ you get:
 - `POST /schema/infer` re-infers schema metadata from the current data and writes that inferred snapshot to `schema.json`.
 - `GET /graphql` serves GraphiQL for browser requests and executes GraphQL queries for API requests.
 - `POST /graphql` accepts standard GraphQL JSON bodies with `query`, `variables`, and `operationName`.
+- `GET /sql?q=...` and `POST /sql` with `{"query": "..."}` run a `SELECT`. `SELECT *` returns each row's stored columns. With a join it returns one object per table alias, or per table name where no alias is given (`SELECT * FROM users u JOIN teams t ON ...` gives `{"u": {...}, "t": {...}}`). Columns can be written as `name`, `u.name` or `users.name`; `alias.*` is not supported.
 - Item routes (`/{resource}/{id}`) use the table primary key from schema metadata when available, and fall back to `id`.
 - `POST /{resource}` appends a new object to the array and auto-generates a numeric primary key when none is provided.
 - `PUT`, `PATCH`, and `DELETE` mutate the corresponding array item and persist changes to disk.
