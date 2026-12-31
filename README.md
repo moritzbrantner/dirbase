@@ -87,6 +87,7 @@ you get:
 - `GET /{resource}` returns the whole JSON document from `{resource}.json` (array or object).
 - `GET /{resource}?field=value&other=...` filters array resources (default operator is `eq`).
 - Advanced filters use `field:operator=value` and support: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `contains`, `startsWith`, and `endsWith` (for example `views:gt=100`, `author.name:eq=typicode`, `title:contains=hello`).
+- `field_operator=value` is read the same way (`views_gt=100`), unless the resource has a field with that full name: `checked_in=true` filters on the field `checked_in` where it exists, also when a field `checked` exists too. `checked:in=a,b` always names the operator.
 - Null filters support `field:isNull=true` and `field:isNotNull=true`.
 - Sorting supports `sort` and `_sort` keywords; use `-column` for descending and comma-separated multi-sort (for example `_sort=author.name,-views`).
 - Pagination supports `page`/`_page` and `per_page`/`_per_page`. Array responses become an object containing `{ first, prev, next, last, pages, items, data }`.

@@ -215,3 +215,77 @@ fn collection_supports_null_filter_operators() {
 fn spawn_server(folder: &std::path::Path) -> (ChildGuard, String) {
     support::spawn_folder_server(folder, false)
 }
+
+fn filtered_ids(bind_addr: &str, path: &str) -> Vec<i64> {
+    let response = http_get(bind_addr, path);
+    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{path}\n{response}");
+    let rows: serde_json::Value =
+        serde_json::from_str(parse_http_body(&response)).expect("valid json body");
+    rows.as_array()
+        .unwrap_or_else(|| panic!("array response for {path}: {response}"))
+        .iter()
+        .map(|item| item["id"].as_i64().expect("numeric id"))
+        .collect()
+}
+
+#[test]
+fn collection_filters_on_a_field_whose_name_ends_in_an_operator() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    std::fs::write(
+        temp.path().join("guests.json"),
+        r#"[
+  {"id": 1, "name": "Ada", "checked_in": true, "logged_in": "yes", "profile": {"opt_in": true}},
+  {"id": 2, "name": "Bo", "checked_in": false, "logged_in": "no", "profile": {"opt_in": false}}
+]
+"#,
+    )
+    .expect("write guests");
+
+    let (_child, bind_addr) = spawn_server(temp.path());
+
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked_in=true"), vec![1]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked_in=false"), vec![2]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked_in:eq=true"), vec![1]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?logged_in=no&checked_in=false"), vec![2]);
+    // Nested fields are not schema columns: the stored rows decide.
+    assert_eq!(filtered_ids(&bind_addr, "/guests?profile.opt_in=true"), vec![1]);
+
+    // A key that is no field keeps its operator suffix.
+    assert_eq!(filtered_ids(&bind_addr, "/guests?id_in=2,3"), vec![2]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?id_gt=1"), vec![2]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?name_contains=ad"), vec![1]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?profile.opt_in_ne=true"), vec![2]);
+}
+
+#[test]
+fn collection_filter_prefers_the_full_field_name_over_field_and_operator() {
+    let temp = tempfile::tempdir().expect("create temp directory");
+    // `checked_in` is a field here, and so is `checked`.
+    std::fs::write(
+        temp.path().join("guests.json"),
+        r#"[
+  {"id": 1, "checked": "desk", "checked_in": "desk"},
+  {"id": 2, "checked": "gate", "checked_in": "late"},
+  {"id": 3, "checked": "late", "checked_in": "gate"}
+]
+"#,
+    )
+    .expect("write guests");
+    // `checked` is a field here, `checked_in` is not.
+    std::fs::write(
+        temp.path().join("bags.json"),
+        r#"[{"id": 1, "checked": "desk"}, {"id": 2, "checked": "gate"}, {"id": 3, "checked": "late"}]"#,
+    )
+    .expect("write bags");
+
+    let (_child, bind_addr) = spawn_server(temp.path());
+
+    // Equality on `checked_in`, not `checked IN (...)`.
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked_in=late"), vec![2]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked_in=desk,late"), Vec::<i64>::new());
+    // The `:` form always names the operator.
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked:in=desk,late"), vec![1, 3]);
+    assert_eq!(filtered_ids(&bind_addr, "/guests?checked_in:in=desk,late"), vec![1, 2]);
+
+    assert_eq!(filtered_ids(&bind_addr, "/bags?checked_in=desk,late"), vec![1, 3]);
+}

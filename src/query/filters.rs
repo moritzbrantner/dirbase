@@ -1,6 +1,7 @@
 #[allow(unused_imports)]
 pub use super::evaluator::{
-    filter_collection_data, filter_collection_refs, get_value_at_path, value_to_filter_string,
+    filter_collection_data, filter_collection_refs, get_value_at_path, resource_has_field,
+    value_to_filter_string,
 };
 #[allow(unused_imports)]
 pub use super::pagination::{
@@ -11,8 +12,8 @@ pub use super::parser::parse_collection_query_params;
 pub use super::sort::{sort_collection_data, sort_collection_refs};
 #[allow(unused_imports)]
 pub use super::types::{
-    FilterCondition, FilterOperator, Pagination, PaginationWindow, ParsedCollectionQuery,
-    SortColumn,
+    FilterCondition, FilterOperator, FilterParam, Pagination, PaginationWindow,
+    ParsedCollectionQuery, SortColumn,
 };
 
 #[cfg(test)]
@@ -24,6 +25,92 @@ mod tests {
     use crate::schema::{ColumnSchema, ColumnType, TableKind, TableSchema};
 
     use super::*;
+
+    /// The filters of a query on a resource that has none of the `field_op` keys as fields.
+    fn suffix_filters(parsed: ParsedCollectionQuery) -> Vec<FilterCondition> {
+        parsed.filters.into_iter().map(|filter| filter.resolve(|_| false)).collect()
+    }
+
+    fn parse_one(key: &str, value: &str) -> FilterParam {
+        parse_collection_query_params(vec![(key.to_string(), value.to_string())])
+            .expect("parse")
+            .filters
+            .remove(0)
+    }
+
+    #[test]
+    fn field_named_like_an_operator_suffix_wins_over_the_operator() {
+        // The resource has no `checked_in`: `in` on `checked`.
+        let operator = parse_one("checked_in", "true").resolve(|_| false);
+        assert_eq!(operator.field_path, "checked");
+        assert_eq!(operator.operator, FilterOperator::In);
+
+        // The resource has `checked_in`: equality on it, whether or not `checked` exists too.
+        for fields in [vec!["checked_in"], vec!["checked", "checked_in"]] {
+            let field = parse_one("checked_in", "true")
+                .resolve(|path| fields.iter().any(|field| *field == path));
+            assert_eq!(field.field_path, "checked_in", "fields: {fields:?}");
+            assert_eq!(field.operator, FilterOperator::Eq, "fields: {fields:?}");
+            assert_eq!(field.value, "true", "fields: {fields:?}");
+        }
+
+        // Only the full key is looked up, and only for the `field_op` form.
+        let asked = std::cell::RefCell::new(Vec::new());
+        let has_field = |path: &str| {
+            asked.borrow_mut().push(path.to_string());
+            true
+        };
+        let explicit = parse_one("checked:in", "true").resolve(has_field);
+        assert_eq!(
+            (explicit.field_path.as_str(), explicit.operator),
+            ("checked", FilterOperator::In)
+        );
+        let plain = parse_one("checked_out", "true").resolve(has_field);
+        assert_eq!(
+            (plain.field_path.as_str(), plain.operator),
+            ("checked_out", FilterOperator::Eq)
+        );
+        assert!(asked.borrow().is_empty(), "{asked:?}");
+        let suffixed = parse_one("profile.opt_in", "true").resolve(has_field);
+        assert_eq!(
+            (suffixed.field_path.as_str(), suffixed.operator),
+            ("profile.opt_in", FilterOperator::Eq)
+        );
+        assert_eq!(*asked.borrow(), ["profile.opt_in"]);
+    }
+
+    #[test]
+    fn resource_has_field_reads_schema_columns_then_stored_rows() {
+        let rows = json!([
+            {"id": 1, "checked_in": true, "profile": {"opt_in": true}},
+            {"id": 2, "logged_in": false}
+        ]);
+        let rows = rows.as_array().expect("array");
+        let table = TableSchema {
+            kind: TableKind::Unknown,
+            primary_key: Some("id".to_string()),
+            columns: BTreeMap::from([
+                ("id".to_string(), ColumnSchema::new(ColumnType::Integer, false)),
+                ("opt_in".to_string(), ColumnSchema::new(ColumnType::Boolean, true)),
+            ]),
+            foreign_keys: BTreeMap::new(),
+            many_to_many: BTreeMap::new(),
+        };
+        let no_columns = TableSchema { columns: BTreeMap::new(), ..table.clone() };
+
+        // Known columns decide, also for a declared column that no row has yet.
+        assert!(resource_has_field(rows, Some(&table), "opt_in"));
+        assert!(!resource_has_field(rows, Some(&table), "checked_in"));
+        // The schema does not list nested fields: the rows do.
+        assert!(resource_has_field(rows, Some(&table), "profile.opt_in"));
+        assert!(!resource_has_field(rows, Some(&table), "profile.logged_in"));
+        // Without known columns the rows decide; a field in any row counts.
+        for table in [None, Some(&no_columns)] {
+            assert!(resource_has_field(rows, table, "checked_in"));
+            assert!(resource_has_field(rows, table, "logged_in"));
+            assert!(!resource_has_field(rows, table, "checked"));
+        }
+    }
 
     #[test]
     fn parses_where_like_json_server_cases() {
@@ -40,10 +127,10 @@ mod tests {
             ("title:endsWith".to_string(), "lo".to_string()),
         ])
         .expect("parse");
+        let filters = suffix_filters(parsed);
 
-        let by_field = |name: &str| parsed.filters.iter().find(|f| f.field_path == name).unwrap();
-        let view_operators = parsed
-            .filters
+        let by_field = |name: &str| filters.iter().find(|f| f.field_path == name).unwrap();
+        let view_operators = filters
             .iter()
             .filter(|f| f.field_path == "views")
             .map(|f| f.operator)
@@ -63,11 +150,12 @@ mod tests {
             ("title_eq".to_string(), "a".to_string()),
         ])
         .expect("parse");
+        let filters = suffix_filters(parsed);
 
-        assert_eq!(parsed.filters[0].field_path, "views_foo");
-        assert_eq!(parsed.filters[0].operator, FilterOperator::Eq);
-        assert_eq!(parsed.filters[1].field_path, "title");
-        assert_eq!(parsed.filters[1].operator, FilterOperator::Eq);
+        assert_eq!(filters[0].field_path, "views_foo");
+        assert_eq!(filters[0].operator, FilterOperator::Eq);
+        assert_eq!(filters[1].field_path, "title");
+        assert_eq!(filters[1].operator, FilterOperator::Eq);
     }
 
     #[test]
@@ -101,12 +189,13 @@ mod tests {
                 filters.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>(),
             )
             .expect("parse");
-            let matches = filter_collection_data(json!([obj.clone()]), &parsed.filters, None)
-                .expect("filter")
-                .as_array()
-                .expect("array")
-                .len()
-                == 1;
+            let matches =
+                filter_collection_data(json!([obj.clone()]), &suffix_filters(parsed), None)
+                    .expect("filter")
+                    .as_array()
+                    .expect("array")
+                    .len()
+                    == 1;
             assert_eq!(matches, expected, "filters: {filters:?}");
         }
     }
@@ -162,8 +251,8 @@ mod tests {
                 filters.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             )
             .expect("parse filters");
-            let filtered =
-                filter_collection_data(data.clone(), &parsed.filters, None).expect("filter data");
+            let filtered = filter_collection_data(data.clone(), &suffix_filters(parsed), None)
+                .expect("filter data");
             let actual_ids = filtered
                 .as_array()
                 .expect("array")
@@ -202,8 +291,8 @@ mod tests {
         ])
         .expect("parse filters");
 
-        let filtered =
-            filter_collection_data(data, &parsed.filters, Some(&table)).expect("filter data");
+        let filtered = filter_collection_data(data, &suffix_filters(parsed), Some(&table))
+            .expect("filter data");
         assert_eq!(
             filtered,
             json!([{"id": "1", "age": "10", "active": "true", "code": "010", "amount": "12.50"}])
@@ -215,7 +304,7 @@ mod tests {
             filters.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
         )
         .expect("parse filters");
-        filter_collection_refs(data.as_array().expect("array"), &parsed.filters, table)
+        filter_collection_refs(data.as_array().expect("array"), &suffix_filters(parsed), table)
             .into_iter()
             .map(|item| item["id"].clone())
             .collect()

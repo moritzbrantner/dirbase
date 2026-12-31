@@ -18,7 +18,7 @@ use crate::{
     mutation_service,
     query::filters::{
         filter_collection_refs, paginate_collection_refs, parse_collection_query_params,
-        sort_collection_refs,
+        resource_has_field, sort_collection_refs,
     },
     resource_service,
     schema::primary_key_name,
@@ -120,7 +120,13 @@ pub async fn get_collection(
     let mut selected = if parsed.filters.is_empty() {
         items.iter().collect::<Vec<_>>()
     } else {
-        filter_collection_refs(items, &parsed.filters, None)
+        let table = state.schema_table(&resource);
+        let filters = parsed
+            .filters
+            .into_iter()
+            .map(|filter| filter.resolve(|path| resource_has_field(items, table.as_ref(), path)))
+            .collect::<Vec<_>>();
+        filter_collection_refs(items, &filters, None)
     };
 
     if !parsed.sort_columns.is_empty() {

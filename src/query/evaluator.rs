@@ -30,6 +30,17 @@ pub fn filter_collection_refs<'a>(
     items.iter().filter(|item| item_matches_filters(item, filters, table)).collect()
 }
 
+/// Whether the resource has a field under `path`. The schema lists the columns of a resource;
+/// for a nested path, and where no columns are known, the stored rows are searched.
+pub fn resource_has_field(items: &[Value], table: Option<&TableSchema>, path: &str) -> bool {
+    if !path.contains('.')
+        && let Some(table) = table.filter(|table| !table.columns.is_empty())
+    {
+        return table.columns.contains_key(path);
+    }
+    items.iter().any(|item| get_value_at_path(item, path).is_some())
+}
+
 pub fn get_value_at_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     let mut current = value;
     for segment in path.split('.') {
