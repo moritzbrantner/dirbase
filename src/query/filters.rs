@@ -47,8 +47,7 @@ mod tests {
 
         // The resource has `checked_in`: equality on it, whether or not `checked` exists too.
         for fields in [vec!["checked_in"], vec!["checked", "checked_in"]] {
-            let field = parse_one("checked_in", "true")
-                .resolve(|path| fields.iter().any(|field| *field == path));
+            let field = parse_one("checked_in", "true").resolve(|path| fields.contains(&path));
             assert_eq!(field.field_path, "checked_in", "fields: {fields:?}");
             assert_eq!(field.operator, FilterOperator::Eq, "fields: {fields:?}");
             assert_eq!(field.value, "true", "fields: {fields:?}");
