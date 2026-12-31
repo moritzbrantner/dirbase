@@ -87,6 +87,7 @@ you get:
 - `GET /{resource}` returns the whole JSON document from `{resource}.json` (array or object).
 - `GET /{resource}?field=value&other=...` filters array resources (default operator is `eq`).
 - Advanced filters use `field:operator=value` and support: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `contains`, `startsWith`, and `endsWith` (for example `views:gt=100`, `author.name:eq=typicode`, `title:contains=hello`).
+- `field_operator=value` is read the same way (`views_gt=100`), unless the resource has a field with that full name: `checked_in=true` filters on the field `checked_in` where it exists, also when a field `checked` exists too. `checked:in=a,b` always names the operator.
 - Null filters support `field:isNull=true` and `field:isNotNull=true`.
 - Sorting supports `sort` and `_sort` keywords; use `-column` for descending and comma-separated multi-sort (for example `_sort=author.name,-views`).
 - Pagination supports `page`/`_page` and `per_page`/`_per_page`. Array responses become an object containing `{ first, prev, next, last, pages, items, data }`.
@@ -98,6 +99,7 @@ you get:
 - `POST /schema/infer` re-infers schema metadata from the current data and writes that inferred snapshot to `schema.json`.
 - `GET /graphql` serves GraphiQL for browser requests and executes GraphQL queries for API requests.
 - `POST /graphql` accepts standard GraphQL JSON bodies with `query`, `variables`, and `operationName`.
+- `GET /sql?q=...` and `POST /sql` with `{"query": "..."}` run a `SELECT`. `SELECT *` returns each row's stored columns. With a join it returns one object per table alias, or per table name where no alias is given (`SELECT * FROM users u JOIN teams t ON ...` gives `{"u": {...}, "t": {...}}`). Columns can be written as `name`, `u.name` or `users.name`; `alias.*` is not supported.
 - Item routes (`/{resource}/{id}`) use the table primary key from schema metadata when available, and fall back to `id`.
 - `POST /{resource}` appends a new object to the array and auto-generates a numeric primary key when none is provided.
 - `PUT`, `PATCH`, and `DELETE` mutate the corresponding array item and persist changes to disk.

@@ -81,9 +81,38 @@ impl FilterCondition {
     }
 }
 
+/// A filter as written in the query string, before it is known which fields the resource has.
+#[derive(Debug, Clone)]
+pub struct FilterParam {
+    condition: FilterCondition,
+    /// For `field_op=value`: the same parameter read as equality on a field named `field_op`.
+    whole_key: Option<FilterCondition>,
+}
+
+impl FilterParam {
+    /// `field=value` or `field:op=value`, which have one meaning.
+    pub(super) fn exact(condition: FilterCondition) -> Self {
+        Self { condition, whole_key: None }
+    }
+
+    /// `field_op=value`, which is `op` on `field` or equality on a field named `field_op`.
+    pub(super) fn suffixed(condition: FilterCondition, whole_key: FilterCondition) -> Self {
+        Self { condition, whole_key: Some(whole_key) }
+    }
+
+    /// The condition to apply. `has_field` says whether the resource has a field under a path:
+    /// a field with the full name of a `field_op` key wins over the operator suffix.
+    pub fn resolve(self, has_field: impl Fn(&str) -> bool) -> FilterCondition {
+        match self.whole_key {
+            Some(whole_key) if has_field(&whole_key.field_path) => whole_key,
+            _ => self.condition,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct ParsedCollectionQuery {
-    pub filters: Vec<FilterCondition>,
+    pub filters: Vec<FilterParam>,
     pub sort_columns: Vec<SortColumn>,
     pub pagination: Option<Pagination>,
     pub embeds: Vec<String>,

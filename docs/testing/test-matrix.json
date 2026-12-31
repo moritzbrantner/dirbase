@@ -718,6 +718,9 @@
       "covered_symbols": [
         "FilterOperator",
         "FilterCondition",
+        "FilterParam",
+        "resolve",
+        "resource_has_field",
         "SortColumn",
         "Pagination",
         "PaginationWindow",
@@ -757,6 +760,38 @@
           "test_type": "integration",
           "asserts": [
             "HTTP query path applies operators, nested fields, sort, and pagination"
+          ]
+        },
+        {
+          "test": "field_named_like_an_operator_suffix_wins_over_the_operator",
+          "path": "src/query/filters.rs",
+          "test_type": "unit",
+          "asserts": [
+            "a field_op key is equality on a field of that full name where the resource has one, and the operator on the prefix otherwise"
+          ]
+        },
+        {
+          "test": "resource_has_field_reads_schema_columns_then_stored_rows",
+          "path": "src/query/filters.rs",
+          "test_type": "unit",
+          "asserts": [
+            "schema columns decide whether a field exists; nested paths and resources without known columns are looked up in the stored rows"
+          ]
+        },
+        {
+          "test": "collection_filters_on_a_field_whose_name_ends_in_an_operator",
+          "path": "src/query/filter_collection_query_test.rs",
+          "test_type": "integration",
+          "asserts": [
+            "HTTP filters on checked_in, logged_in and nested opt_in match the stored field, and keys that are no field keep their operator suffix"
+          ]
+        },
+        {
+          "test": "collection_filter_prefers_the_full_field_name_over_field_and_operator",
+          "path": "src/query/filter_collection_query_test.rs",
+          "test_type": "integration",
+          "asserts": [
+            "with both checked and checked_in stored, checked_in=value is equality on checked_in and the colon form names the operator"
           ]
         },
         {
@@ -1837,6 +1872,30 @@
           "test_type": "integration",
           "asserts": [
             "SQL query endpoint rejects object resources and array rows that are not JSON objects"
+          ]
+        },
+        {
+          "test": "sql_select_star_returns_only_stored_columns",
+          "path": "src/sql/sql_query_test.rs",
+          "test_type": "integration",
+          "asserts": [
+            "SELECT * without a join returns the stored columns only, alias and table name still qualify columns, and alias.* is rejected"
+          ]
+        },
+        {
+          "test": "sql_select_star_keeps_a_column_named_like_the_table",
+          "path": "src/sql/sql_query_test.rs",
+          "test_type": "integration",
+          "asserts": [
+            "SELECT * returns a column named like its table unchanged"
+          ]
+        },
+        {
+          "test": "sql_select_star_with_join_returns_one_object_per_table_alias",
+          "path": "src/sql/sql_query_test.rs",
+          "test_type": "integration",
+          "asserts": [
+            "SELECT * with a join returns one object per table alias, and columns resolve by alias, by table name and unqualified"
           ]
         },
         {

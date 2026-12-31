@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use crate::error::AppError;
 
 use super::types::{
-    FilterCondition, FilterOperator, Pagination, ParsedCollectionQuery, SortColumn,
+    FilterCondition, FilterOperator, FilterParam, Pagination, ParsedCollectionQuery, SortColumn,
 };
 
 pub fn parse_collection_query_params(
@@ -53,8 +53,7 @@ pub fn parse_collection_query_params(
             continue;
         }
 
-        let (field_path, operator) = parse_filter_key(&key)?;
-        filters.push(FilterCondition::new(field_path, operator, value));
+        filters.push(parse_filter(key, value)?);
     }
 
     let pagination = match (page, per_page) {
@@ -80,7 +79,7 @@ fn parse_positive_usize(key: &str, value: &str) -> Result<usize, AppError> {
     Ok(parsed)
 }
 
-fn parse_filter_key(key: &str) -> Result<(String, FilterOperator), AppError> {
+fn parse_filter(key: String, value: String) -> Result<FilterParam, AppError> {
     if let Some((field_path, operator)) = key.split_once(':') {
         let operator = parse_operator(operator).ok_or_else(|| {
             AppError::new(
@@ -95,21 +94,31 @@ fn parse_filter_key(key: &str) -> Result<(String, FilterOperator), AppError> {
                 format!("Invalid filter key '{key}'"),
             ));
         }
-        return Ok((field_path.to_string(), operator));
-    }
-
-    if let Some((field_path, operator)) = key.rsplit_once('_')
-        && !field_path.is_empty()
-        && let Some(operator) = parse_operator(operator)
-    {
-        return Ok((field_path.to_string(), operator));
+        return Ok(FilterParam::exact(FilterCondition::new(
+            field_path.to_string(),
+            operator,
+            value,
+        )));
     }
 
     if key.is_empty() {
         return Err(AppError::new(StatusCode::BAD_REQUEST, format!("Invalid filter key '{key}'")));
     }
 
-    Ok((key.to_string(), FilterOperator::Eq))
+    // `checked_in` is the field `checked` with the operator `in`, or a field of that name. Only
+    // the resource can tell, so both readings are kept until its fields are known.
+    if let Some((field_path, operator)) = key.rsplit_once('_')
+        && !field_path.is_empty()
+        && let Some(operator) = parse_operator(operator)
+    {
+        let condition = FilterCondition::new(field_path.to_string(), operator, value.clone());
+        return Ok(FilterParam::suffixed(
+            condition,
+            FilterCondition::new(key, FilterOperator::Eq, value),
+        ));
+    }
+
+    Ok(FilterParam::exact(FilterCondition::new(key, FilterOperator::Eq, value)))
 }
 
 fn parse_operator(operator: &str) -> Option<FilterOperator> {
